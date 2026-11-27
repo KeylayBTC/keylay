@@ -2,6 +2,8 @@
 
 **Encrypted QR relay for remote multisig Bitcoin coordination**
 
+Protocol: https://github.com/KeylayBTC/msp (the Multisig Session Protocol draft that Keylay is the basis for; see spec §14 for how the shipping app differs)
+
 Keylay enables geographically separated participants in a multisig wallet to set up and use their air-gapped wallets safely together — without accounts, email, phone numbers, or a trusted server. It bridges air-gapped signing devices across locations using an encrypted relay and direct BBQR display or SD card file transfer.
 
 > **Alpha.** Keylay is functional but under active development. Features will expand and the protocol will evolve. Feedback from early users is welcome and shapes the roadmap.
@@ -26,7 +28,7 @@ The coordinator's software or device collects the xpub or key info from all sign
 
 When a transaction needs signing, the coordinator sends a QR or uploads the `.psbt` file to Keylay. The remote co-signers' browsers receive it, click "Show as QR for Coldcard," and use their cold wallet to scan the displayed QR code. The cold wallet signs and displays the signed PSBT as BBQR. The co-signer scans it back into Keylay and the coordinator downloads the signed binary for combining and publishing.
 
-No data touches the relay server in readable form at any point.
+No payload data touches the relay server in readable form at any point.
 
 ## Supported Workflows
 
@@ -39,14 +41,14 @@ No data touches the relay server in readable form at any point.
 | Local PSBT → Coldcard (no relay) | Upload `.psbt` → "Show as QR" → Coldcard scans directly from screen |
 | Any QR → remote display | Scan any QR → relayed and re-rendered for receiver |
 
-Supports **BC-UR2** (Keystone, Passport, Jade, Foundation) and **BBQR** (Coldcard) animated QR formats, plus raw static QR and binary file transfer.
+Supports **BC-UR2** and **BBQR** (Coldcard) animated QR formats, plus raw static QR and binary file transfer. BC-UR2 wallets such as Keystone, Passport, Jade, SeedSigner, and Sparrow are reported to work; the flow has been tested end to end with Sparrow + Coldcard Q.
 
 ## How It Works
 
 ### Session Setup
 
 1. Both parties open the app (hosted at `app.keylay.org`, served locally, or fully self-hosted — see [Choosing How to Run Keylay](#choosing-how-to-run-keylay))
-2. Share a secret channel code out-of-band (any method — it never touches the server)
+2. Share a secret channel code out-of-band (through a channel you trust — it never touches the server)
 3. Both enter the code. First to join is Sender; the other is Receiver. Roles are swapped when Receiver claims Sender role.
 
 ### Data Path
@@ -60,11 +62,11 @@ Supports **BC-UR2** (Keystone, Passport, Jade, Foundation) and **BBQR** (Coldcar
 ### Security Model
 
 - The channel code is used only for key derivation and is never sent to the server
-- The relay sees only ciphertext — never plaintext, the raw channel code, or any application-layer metadata (file names, file types, payload contents). Like any relay, it can necessarily observe connection-layer metadata: message timing, ciphertext sizes, and which two connections are exchanging data. This is inherent to any relayed transport and is stated here so you can weigh it; the planned Nostr transport reduces reliance on any single relay operator
+- The relay never sees plaintext, the raw channel code, file names, or payload contents. It does see each message's transfer format (QR, UR, BBQr, or file) and sequence counter, which travel in the envelope next to the ciphertext. Like any relay, it can also observe connection-layer metadata: IP addresses, message timing, ciphertext sizes and counts, and which two connections are exchanging data. This is inherent to any relayed transport and is stated here so you can weigh it; the planned Nostr transport would remove dependence on a single relay operator, but it would not hide this metadata from whichever relay carries the session
 - No accounts, no databases. The hosted relay at `app.keylay.org` writes operational logs limited to truncated IP prefixes (first two octets for IPv4, first two hextets for IPv6) for rate-limit triage and country-level aggregation; logs rotate on a 7-day window. Full IP addresses, channel codes, channel hashes, session content, and message counters are never logged
 - Encryption: AES-256-GCM session keys derived from X25519 key exchange (HKDF), bound to the channel and both public keys; every message's type, channel, format, and counter are authenticated alongside the ciphertext. The session code is stretched once with PBKDF2-HMAC-SHA512 (300,000 iterations) and that stretched key derives everything code-dependent — the channel identifier the relay sees, and the HMAC key that authenticates the handshake (protocol v2, since v0.9.0)
-- The app hard-fails without encryption: in a browsing context where the Web Crypto API is unavailable, Keylay displays a warning banner and disables the Join button. It never falls back to sending data unencrypted — there is no code path that transmits plaintext
-- An internal security review (five revisions) is published at [keylay.org/security.html](https://keylay.org/security.html); the full report is `Keylay_Security_Review_v5.pdf`. One low-severity finding remains open and is disclosed as accepted by design (the code-stretching salt is necessarily a public constant — see the security page). This is not a formal third-party audit — see [Roadmap](#roadmap)
+- The app hard-fails without encryption: in a browsing context where the Web Crypto API is unavailable, Keylay displays a warning banner and disables the Join button. It never falls back to sending data unencrypted — there is no code path that sends payload data unencrypted (the handshake and control messages, such as the public-key `hello`, are plaintext JSON by design)
+- Security reviews so far: five internal, AI-assisted review revisions and one external researcher report (October 2026); no independent audit yet. The internal review is published at [keylay.org/security.html](https://keylay.org/security.html), and the full report of the five revisions is `Keylay_Security_Review_v5.pdf`. The relay findings from the external report are fixed in v0.9.1; open findings are listed on the security page. An independent third-party audit is on the [Roadmap](#roadmap)
 
 ## Technology
 
@@ -75,7 +77,7 @@ Supports **BC-UR2** (Keystone, Passport, Jade, Foundation) and **BBQR** (Coldcar
   - Zlib compression (BBQr 'Z' encoding): [pako v2.1.0](https://github.com/nodeca/pako) — required because `CompressionStream('deflate')` produces RFC 1950 output (78 9C header) that Coldcard Q rejects; pako's `deflateRaw` with `windowBits: 10` produces the raw DEFLATE format the spec requires
   - Each inlined block is byte-identical to its published release; the sources and SHA-256 hashes are recorded in [PROVENANCE.md](PROVENANCE.md) and published on [keylay.org/verify.html](https://keylay.org/verify.html), and `node tools/verify-vendored.mjs` checks them
 - BBQR encode/decode: implemented natively per the [BBQr spec](https://github.com/coinkite/BBQr)
-- WebSocket relay (`server.js`) — a single stateless Node.js file, no database
+- WebSocket relay (`server.js`) — a single Node.js file, no database or stored server-side state (session state is held in memory only)
 
 ## Choosing How to Run Keylay
 
@@ -83,7 +85,7 @@ There are three ways to run Keylay, in increasing order of trust removed from th
 
 **1. Hosted app (convenience tier).** Open [app.keylay.org](https://app.keylay.org). The relay only ever sees ciphertext, but the *application code* is delivered to your browser on every load — you are trusting that the served code matches the published source at that moment. This is the right tier for evaluating Keylay and for threat models where a targeted, per-load code swap by the host is not a concern.
 
-**2. Local app + hosted relay (recommended for higher-threat use).** Serve `index.html` locally from a copy you verified, and let it use the hosted relay. This removes the code-delivery trust entirely — the relay still only sees ciphertext, and the code executing in your browser is the code you audited. **Both peers must run the same protocol version:** v0.9.0 introduced protocol v2, and a v0.9.x client cannot complete a session with a v0.8.x client (the two derive different channel identifiers and never meet). If you self-host, check out the release tag that matches what your peer runs — for the hosted app, that is the latest tag on [keylay.org/verify.html](https://keylay.org/verify.html). No Node.js required:
+**2. Local app + hosted relay (recommended for higher-threat use).** Serve `index.html` locally from a copy you verified, and let it use the hosted relay. This removes the code-delivery trust entirely — the relay still only sees ciphertext, and the code executing in your browser is the code you audited. **Both peers must run the same protocol version:** v0.9.0 introduced protocol v2, and a v0.9.x client cannot complete a session with a v0.8.x client (the two derive different channel identifiers and never meet). v0.9.0 and v0.9.1 clients do work together — both speak protocol v2, and v0.9.1 changed only the relay. If you self-host, check out the release tag that matches what your peer runs — for the hosted app, that is the latest tag on [keylay.org/verify.html](https://keylay.org/verify.html). No Node.js required:
 
 ```bash
 python3 -m http.server 8081   # or any static file server
@@ -101,6 +103,8 @@ python3 -m http.server 8081   # static server for index.html
 ```
 
 The connection status indicator always shows which relay you are connected to: green "Local Server" for your own relay, "Cloud Relay" for the hosted one, and the amber warning state when a local relay was expected but unreachable. To point at a different relay, edit `WS_LOCAL_URL` / `WS_CLOUD_URL` in `index.html` and add the new origin to the `connect-src` entry in the `Content-Security-Policy` meta tag.
+
+> **Known issue (self-hosting).** The page's Content-Security-Policy (CSP — the browser rule list in `index.html` that controls which servers the page may connect to) currently allows only the hosted relay: `connect-src 'self' wss://app.keylay.org`. That blocks `ws://localhost:8080`, so a local relay is refused and the app falls back to the cloud relay — you will see this in the status indicator ("Cloud Relay" or the amber warning, not green "Local Server"). A fix is planned. **Workaround:** add your relay's origin (for example `ws://localhost:8080`) to `connect-src` in the CSP meta tag.
 
 See `DEPLOYMENT.md` for a complete production setup guide including SSL and process management.
 
@@ -124,20 +128,28 @@ Git commit hashes are content-addressed, so pinning to a tag and recording its c
 
 ## Roadmap
 
+A summary of [PLANNED_FEATURES.md](PLANNED_FEATURES.md), which has the reasoning behind each item.
+
 Near-term:
 
-- [ ] Peer-to-peer transport via Nostr — Nostr relays become the primary channel with WebSocket as fallback; eliminates the need to trust any single relay operator
-- [ ] Wallet guides — step-by-step setup and signing flows for major wallet and coordinator combinations
-- [ ] Challenge/response pairing for out-of-band verification before transfer
+- [ ] Client security fixes from the October 2026 external report (E5–E9 — see the security page) and the self-hosting CSP fix (see [Full self-hosting](#choosing-how-to-run-keylay))
+- [ ] Comparison-code pairing — a short code both people compare to confirm they reached each other (challenge/response pairing), checked out-of-band before any transfer
+- [ ] More wallet guides — step-by-step setup and signing flows for major wallet and coordinator combinations (Sparrow + Coldcard Q guide available)
 - [ ] Connection quality indicator and receiver count display
+- [ ] Timed capture mode — capture every frame of a fountain-coded QR sequence (BC-UR2 sends more frames than the minimum needed), for exact reproduction workflows
+
+Next:
+
+- [ ] Nostr transport — Nostr relays become the primary channel with WebSocket as fallback. Nostr is still relayed, not peer-to-peer: it removes dependence on a single relay operator, but the relays still see connection metadata
+- [ ] Multi-party sessions — more than two participants, with a declared signer count and slot-based key collection, enabling in-browser descriptor assembly without separate per-signer sessions
 
 Longer-term:
 
-- [ ] Multi-party sessions — declared signer count with slot-based key collection, enabling in-browser descriptor assembly without separate per-signer sessions
 - [ ] Persistent / resumable sessions — named sessions with store-and-forward delivery over Nostr, so participants can coordinate asynchronously
-- [ ] PWA support — installable mobile use without an app store
-- [ ] Memory-hard KDF upgrade — replace PBKDF2 with Argon2id or scrypt for the handshake key derivation. **Blocked on browser support:** the browser's native crypto API (Web Crypto) offers PBKDF2 but no memory-hard KDF, and Keylay will not ship a hand-rolled or third-party implementation of one. This unblocks only if browsers add it natively; it would then be a breaking protocol change requiring a migration plan
-- [ ] Formal third-party security audit — the current review is internal; an external audit is planned before the project exits alpha
+- [ ] PWA support (progressive web app — installable from the browser) — mobile use without an app store
+- [ ] Memory-hard KDF upgrade — replace PBKDF2 with Argon2id or scrypt for the handshake key derivation (KDF: key-derivation function, the step that stretches the session code into keys). **Blocked on browser support:** the browser's native crypto API (Web Crypto) offers PBKDF2 but no memory-hard KDF, and Keylay will not ship a hand-rolled or third-party implementation of one. This unblocks only if browsers add it natively; it would then be a breaking protocol change requiring a migration plan
+- [ ] CSP hash-pinning — replace `'unsafe-inline'` in the Content-Security-Policy with a per-script `sha256-` hash, so the CSP also stops injected inline scripts from executing (today it only limits where they can send data)
+- [ ] Independent third-party security audit — so far there have been five internal, AI-assisted review revisions and one external researcher report (October 2026); no independent audit yet. An audit is planned before the project exits alpha
 
 ## Disclaimer
 
