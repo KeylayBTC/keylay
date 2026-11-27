@@ -62,7 +62,15 @@ const PONG_TIMEOUT_MS = 60 * 1000;       // intentionally unenforced — see com
 // ============================================================
 
 const PORT = parseInt(process.env.PORT, 10) || 8080;
-const wss = new WebSocket.Server({ port: PORT, maxPayload: MAX_PAYLOAD_BYTES });
+// Address to accept connections on. The default, 127.0.0.1, accepts them only
+// from this machine, which is what a reverse proxy on the same server needs:
+// clients reach the relay through the proxy's wss:// endpoint and cannot
+// bypass it. Set HOST=0.0.0.0 (all IPv4 interfaces) or HOST=:: (all
+// interfaces) only if clients must connect to this port directly, e.g. a
+// relay on a home network with no proxy. Before v0.9.2 the relay listened on
+// all interfaces.
+const HOST = process.env.HOST || '127.0.0.1';
+const wss = new WebSocket.Server({ host: HOST, port: PORT, maxPayload: MAX_PAYLOAD_BYTES });
 
 // Fail loudly and clearly instead of dumping a raw stack trace and
 // crash-looping under pm2/systemd auto-restart. EADDRINUSE almost always
@@ -71,7 +79,7 @@ const wss = new WebSocket.Server({ port: PORT, maxPayload: MAX_PAYLOAD_BYTES });
 wss.on('error', (err) => {
   const ts = new Date().toISOString();
   if (err && err.code === 'EADDRINUSE') {
-    console.error(`${ts} FATAL: port ${PORT} already in use — another instance is probably still running. ` +
+    console.error(`${ts} FATAL: ${HOST}:${PORT} already in use — another instance is probably still running. ` +
       `Stop it (pm2 list / lsof -i :${PORT}) or set PORT before restarting.`);
   } else {
     console.error(`${ts} FATAL: WebSocket server error: ${(err && err.stack) || err}`);
@@ -82,7 +90,18 @@ wss.on('error', (err) => {
 // Dated confirmation that the bind actually succeeded, so a healthy start is
 // distinguishable from a crash-loop in the log.
 wss.on('listening', () => {
-  console.log(new Date().toISOString() + ` listening on port ${PORT}`);
+  console.log(new Date().toISOString() + ` listening on ${HOST}:${PORT}`);
+  const loopback = HOST === '127.0.0.1' || HOST === '::1' || HOST === 'localhost';
+  if (TRUST_PROXY && !loopback) {
+    console.warn(new Date().toISOString() + ' WARNING: TRUST_PROXY=1 while listening on ' + HOST +
+      '. A client that connects to this port directly can set its own ' + PROXY_IP_HEADER +
+      ' header and evade the per-IP cap. Listen on 127.0.0.1, or firewall the port.');
+  }
+  if (!TRUST_PROXY && loopback) {
+    console.warn(new Date().toISOString() + ' NOTE: TRUST_PROXY is off. Behind a reverse proxy every client ' +
+      'appears as the proxy\'s address, so the per-IP cap (' + MAX_CONNECTIONS_PER_IP + ') applies to all ' +
+      'clients together. Set TRUST_PROXY=1 if a proxy on this machine overwrites ' + PROXY_IP_HEADER + '.');
+  }
 });
 
 // code -> { sender, receivers, createdAt, idleTimer, maxTimer }
@@ -411,7 +430,9 @@ function handleJoin(ws, code) {
     }
     if (session.sender && session.receivers.size >= MAX_RECEIVERS_PER_SESSION) {
       try { ws.send(JSON.stringify({ type: 'status', message: 'Session is full — only two peers allowed' })); } catch {}
-      ws.close();
+      // 4001 tells the client this is a refusal, not a network drop, so it
+      // does not retry. Clients from v0.9.2 also recognize the older bare close.
+      ws.close(4001, 'Session full');
       log('refused full session');
       return;
     }

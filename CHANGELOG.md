@@ -6,6 +6,50 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
+## [0.9.2] — 2026-11-27
+
+Client and relay fixes. No protocol change: 0.9.0, 0.9.1 and 0.9.2 clients interoperate.
+
+### Documentation
+
+- `DEPLOYMENT.md` now covers the listen address, `TRUST_PROXY` and the proxy header it
+  depends on (external finding E4), with lines for Caddy, Nginx and a new Apache example
+  that also stops Apache serving the relay's own files when its checkout is the web root.
+
+### Fixed
+
+- **A third person joining a full two-person session no longer retries forever.** The
+  relay refuses the join with "Session is full"; the client used to treat the close as
+  a network drop and reconnect about once a second indefinitely, flashing "Determining
+  role…". It now tries once, returns to the join screen, and shows the refusal with the
+  code kept so the person can try again later. The same applies to other refusals
+  (invalid code, rate limit).
+- **Reconnects are now bounded.** The retry counter was reset whenever a socket opened,
+  even if the relay then refused the join, so the 10-attempt limit never took effect
+  (part of external finding E9). It is now reset only when the relay admits the client
+  to the session. A peer reconnecting after a network drop still retries with backoff
+  if its old connection is briefly holding the slot, and gives up after 10 attempts
+  (about three minutes).
+- **Refusal messages are shown.** The reason the relay gave was cleared before it was
+  displayed, so the join screen showed nothing.
+
+### Relay
+
+- **Listens only on 127.0.0.1 by default.** The relay used to accept connections on
+  every network address, so anyone could reach port 8080 directly, without TLS and
+  without passing through the reverse proxy. That also made `TRUST_PROXY=1` unsafe,
+  because a direct client could send its own `X-Real-IP` header and evade the per-IP
+  cap. The new `HOST` setting controls this; set `HOST=0.0.0.0` only if clients must
+  connect to the port directly. **Self-hosters who connect to port 8080 from another
+  machine must set `HOST` when they upgrade.**
+- **Startup warnings for unsafe proxy settings.** The relay logs a NOTE when it is
+  behind a local proxy with `TRUST_PROXY` off (every client then counts as one address,
+  so the per-IP cap of 10 limits the whole relay), and a WARNING when `TRUST_PROXY=1`
+  is set while it listens on a public address.
+- A full session is now closed with WebSocket close code 4001 ("Session full") instead
+  of a bare close. 0.9.2 clients also recognize the older relay's bare close, so the
+  client fix works before the relay is updated.
+
 ## [0.9.1] — 2026-10-27
 
 Relay-only hardening release. `server.js` changed; the client is unchanged apart from

@@ -11370,8 +11370,8 @@ function extractPayload(type, rawCbor) {
   </script>
 
   <script>
-    // *** Keylay v0.9.1 - BINARY FILE RELAY + BBQR ENCODE/DECODE ***
-    console.log("🚀 Keylay v0.9.1 - Binary PSBT relay, BBQR encoder, corrected BBQR decoder");
+    // *** Keylay v0.9.2 - BINARY FILE RELAY + BBQR ENCODE/DECODE ***
+    console.log("🚀 Keylay v0.9.2 - Binary PSBT relay, BBQR encoder, corrected BBQR decoder");
     
     // ============================================
     // CONSTANTS
@@ -12433,6 +12433,7 @@ function extractPayload(type, rawCbor) {
 
     // Handshake state machine
     let handshakeState = 'IDLE'; // 'IDLE' | 'HELLO_SENT' | 'ACTIVE'
+    let admittedToSession = false;  // True once the relay has given this client a role in the current session
     let lastRejectionMessage = '';  // Set when server sends status before handshake is ACTIVE
     let ephemeralKeyPair = null; // X25519 ephemeral key pair (discarded after handshake)
     let myPublicKeyB64 = '';     // This peer's exported public key (base64)
@@ -12699,9 +12700,12 @@ function extractPayload(type, rawCbor) {
           clearTimeout(connectionTimeout);
           if (!isCurrent()) return; // superseded — let the new socket own state
 
-          // Mark reconnect complete if this was a retry
+          // A socket opening is not a successful reconnect: the relay may still
+          // refuse the join (e.g. "Session is full" while the old socket is
+          // being reaped). The retry counter is reset only when the relay
+          // assigns a role (see the "role" handler), so a refusal loop is bounded.
           const wasReconnecting = isReconnecting;
-          cancelReconnect();
+          thisWs._opened = true;
 
           serverType = type;
           lastServerUrl = url;
@@ -12773,7 +12777,19 @@ function extractPayload(type, rawCbor) {
           // Three distinct close conditions with different UX:
           //  1. Deliberate / timed-out: full teardown, code cleared or kept per policy.
           //  2. Transient (network blip): preserve session state, attempt reconnect.
-          const isDeliberate = userInitiatedLeave || sessionTimedOut || sessionIdleTimedOut;
+          //  3. Refused: the relay turned the join down. Do not retry.
+          //     - 1008 = policy close (invalid code, rate limit, join timeout).
+          //     - Or the join was turned down before this client was ever admitted
+          //       to the session: close code 4001 = session full (relay v0.9.2+),
+          //       or a status message followed by a close (an older relay closes a
+          //       full session with no code). This is the third person joining a
+          //       two-person session.
+          //     A reconnect after a network drop is NOT treated as refused when the
+          //     session is full: the peer's old socket can hold the slot for up to
+          //     ~60 s, so that case keeps retrying with the bounded backoff below.
+          const isRefused = event.code === 1008 ||
+            (!admittedToSession && (event.code === 4001 || !!lastRejectionMessage));
+          const isDeliberate = userInitiatedLeave || sessionTimedOut || sessionIdleTimedOut || isRefused;
 
           if (isDeliberate) {
             // Stop idle + warn timers — session is definitively over.
@@ -12785,8 +12801,11 @@ function extractPayload(type, rawCbor) {
 
             if (document.getElementById('mainApp').style.display === 'block') {
               const lastCode = channelCode;
-              // Code policy: keep for 60-min cap and user-initiated leave; clear for idle timeout.
-              const keepCode = sessionTimedOut || userInitiatedLeave;
+              // Read before leaveChannel(), which clears it.
+              const rejection = lastRejectionMessage;
+              // Code policy: keep for 60-min cap, user-initiated leave, and a refused
+              // join (so the person can retry later); clear for idle timeout.
+              const keepCode = sessionTimedOut || userInitiatedLeave || isRefused;
               leaveChannel();
               const codeInput = document.getElementById('codeInput');
               if (keepCode && lastCode && codeInput) codeInput.value = lastCode;
@@ -12796,8 +12815,8 @@ function extractPayload(type, rawCbor) {
                   ? 'Session idle too long — keys wiped'
                   : sessionTimedOut
                     ? 'Session reached the 60-minute limit — enter the session code to start a new session'
-                    : lastRejectionMessage
-                    ? lastRejectionMessage + ' — enter the session code to try again'
+                    : rejection
+                    ? rejection + ' — enter the session code to try again'
                     : '';
                 joinStatus.style.color = '#e74c3c';
               }
@@ -12810,7 +12829,14 @@ function extractPayload(type, rawCbor) {
             ws = null;
             if (document.getElementById('mainApp').style.display === 'block') {
               updateConnectionStatus('connecting', 'Reconnecting…');
-              scheduleReconnect();
+              if (isReconnecting) {
+                // A retry socket opened and then closed (e.g. refused as full).
+                // Count it as a failed attempt. A socket that never opened is
+                // already handled by connectToServer's onFailure callback.
+                if (thisWs._opened) doReconnectAttempt();
+              } else {
+                scheduleReconnect();
+              }
             }
           }
         };
@@ -12856,6 +12882,7 @@ function extractPayload(type, rawCbor) {
       recvCounter = -1;
       helloProcessing = false;
       lastRejectionMessage = '';
+      admittedToSession = false;
       sessionStart = 0;
 
       isSender = false;
@@ -13844,6 +13871,10 @@ function extractPayload(type, rawCbor) {
         if (msg.type === "role") {
           if (DEBUG) console.log(`Role assigned: ${msg.role}`);
           isSender = msg.role === "sender";
+          admittedToSession = true;
+          lastRejectionMessage = '';
+          // The relay accepted the join: only now is a reconnect complete.
+          if (isReconnecting) cancelReconnect();
           updateRoleUI();
         }
 
@@ -14513,7 +14544,7 @@ function extractPayload(type, rawCbor) {
     });
   </script>
   <div style="margin-top: 4em; font-size: 11px; color: #aaa; text-align: center; padding-bottom: 2em;">
-    v0.9.1 · <a href="https://github.com/keylaybtc" style="color: #aaa;">GitHub</a> · <a href="https://keylay.org" style="color: #aaa;">keylay.org</a>
+    v0.9.2 · <a href="https://github.com/keylaybtc" style="color: #aaa;">GitHub</a> · <a href="https://keylay.org" style="color: #aaa;">keylay.org</a>
     <br>No full IPs logged. <a href="https://keylay.org/security.html" style="color: #aaa;">Security model</a>
     <br>Alpha software. <a href="https://github.com/keylaybtc/keylay#disclaimer" style="color: #aaa;">Use at your own risk</a>
   </div>
