@@ -1,0 +1,98 @@
+# Wallet setup module — reading key exports and building the wallet
+
+`wallet-setup.mjs` turns cosigner key exports, in whatever format each wallet or device
+produces, into one multisig wallet descriptor and the files wallets import. It is
+**Keylay's own code** and is not yet wired into `index.html`. It will be inlined the same
+way as the UR codec (see `UR-CODEC.md`): wrap it in an IIFE (a function that runs
+immediately and hands back its public functions) as `window.KeylayWallet`, drop the ESM
+`export`, and replace the `import` line with
+
+```js
+const { sha256, descriptorChecksum } = window.KeylayUR;
+```
+
+Only public keys pass through it. It sends nothing anywhere. **Test keys only in the
+fixtures; never fund a wallet built from them.**
+
+## Public functions
+
+| Function | What it does |
+|---|---|
+| `readKeyExport(text)` | Finds the cosigner key(s) in an export. Returns `choice`: `auto` (one multisig key, in `key`), `pick` (several keys, in `candidates`), `complete` (one key missing its fingerprint and/or path, in `partial`), or `none` (with `message` saying why and what to export instead). |
+| `chooseKey(result, fingerprint)` | For `pick`: returns the candidate with that fingerprint. The person who made the export picks before sending; a builder handed a multi-key file picks using the fingerprint its owner reads to them. Never a default. |
+| `completeKey(partial, { fingerprint, account })` | For `complete`: the key's owner supplies the 8-character master fingerprint and, if needed, the account number (default 0). The result is marked `enteredByHand`. |
+| `buildWallet({ keys, threshold, name })` | Sorts the keys and builds the wallet. Refuses duplicate keys, mixed mainnet/testnet, fewer than 2 or more than 15 keys, and an out-of-range threshold. |
+| `describeKey(key)` | One line for the screen, e.g. `Device 397a4a50 · multisig account 0`. |
+
+## What it reads
+
+| Input | Example / source | Result |
+|---|---|---|
+| Key with origin | Nunchuk export (multisig option): `[e71df599/48'/0'/0'/2']xpub…` | `auto` |
+| Key with origin, as a Zpub | SeedSigner static xpub QR: `[73899086/48'/0'/0'/2']Zpub…` | `auto`; Zpub converted to xpub |
+| One key in a `wsh(...)` wrapper, with checksum | BlueWallet "share" of a vault key: `wsh([80c457c4/48'/0'/0'/2']xpub…)#zgme3t7c` | `auto`; checksum verified |
+| `wsh(cosigner(...))` lines | UR `crypto-account` as Keylay decodes it (SeedSigner, Keystone) | `auto`; the native-segwit line is used |
+| Coldcard JSON | `{"xfp", "p2wsh_deriv", "p2wsh"}` or `{"xfp", "bip48_2": {"deriv", "xpub"}}` | `auto`; Zpub converted to xpub |
+| A whole wallet's descriptor | BSMS file, receive/change pair, multipath descriptor, Coldcard setup file, a throwaway "dummy" wallet | `pick` |
+| Bare xpub, Zpub, tpub, Vpub | Sparrow's xpub QR | `complete`: fingerprint and account asked |
+| `[fingerprint]xpub` with no path | | `complete`: account asked |
+| Fingerprint `00000000` | What Keylay's UR decoder prints when an export omits it | `complete`: fingerprint asked |
+| Labeled text | `Fingerprint: …` / `Derivation: …` / the xpub, copied from a key-details screen | `auto` or `complete` |
+| Single-sig, nested-segwit, or Taproot keys | paths 84', 49', 44', 86'; `…/1'`; `…/3'`; `wpkh`, `sh(wsh(…))`, `tr` | `none`, naming what it is and asking for the P2WSH multisig key |
+
+Also accepted: hardened steps written `'` or `h`, upper- or lower-case fingerprints,
+derivation suffixes after the key (`/0/*`, `/<0;1>/*`, `/**`), and a key broken across
+lines or padded with spaces when copied.
+
+## Checks
+
+- **xpub checksum** (base58check) catches a mistyped key.
+- **Descriptor checksum** (BIP-380), when present, catches a mistyped fingerprint or path,
+  which the xpub checksum does not cover.
+- **Path against key:** an xpub records its own depth and last path step; a label that
+  disagrees is refused. For a bare key, the same two facts identify a BIP-48 native-segwit
+  multisig key (depth 4, last step `2'`), so only the account number is unknown.
+- **Not checkable here:** whether a fingerprint or account typed by hand is right. A wrong
+  one still builds a wallet that the key cannot sign for. Registering the wallet on each
+  signing device catches it, and so does comparing the **whole** first receive address
+  shown on every device screen. Matching only the first and last few characters can be
+  defeated by a dishonest builder who tries key variations until they match.
+
+## What it produces (`buildWallet`)
+
+- `descriptor`: one line for receive and change, `wsh(sortedmulti(m,…/<0;1>/*,…))#checksum` (BIP-389).
+- `receiveDescriptor`, `changeDescriptor`: the older two-line form (`/0/*`, `/1/*`).
+- `templateDescriptor`: the BSMS/MSP form (`/**`), byte-exact with MSP spec §6.6a and its
+  `assembly.json` vector.
+- `coldcardSetupFile`: Coldcard's multisig setup file (`Name`, `Policy`, `Derivation`,
+  `Format: P2WSH`, one `XFP: xpub` line per key), also imported by Sparrow and others.
+
+Not produced: addresses. Computing them needs secp256k1 arithmetic the browser doesn't
+provide natively, so the BSMS Round-2 file (whose fourth line is the first address) is
+left out. Devices show the addresses.
+
+## Run the test
+
+```bash
+node tools/wallet-setup-test.mjs     # expect: 68 passed, 0 failed
+```
+
+No packages to install. Expected values come from outside this code: the MSP
+`assembly.json` vector and its Python verifier (descriptor checksums), an independent
+Python base58check (Zpub/tpub/Vpub strings), keys generated with embit (an independent
+Python bitcoin library) from the public BIP-39 test mnemonic, and real exports from
+BlueWallet, Nunchuk, and SeedSigner. See `tests/fixtures/wallet-setup/README.md`.
+
+## Not yet
+
+- Real exports from Coldcard Q and SeedSigner's animated (UR) QR, and a real Sparrow xpub
+  QR. Coldcard JSON and `crypto-account` inputs are modeled from the formats as documented.
+- Keylay's QR scanner can't yet capture SeedSigner's animated UR export: it keeps only
+  parts numbered 1..N and ignores fountain parts (numbered above N), and SeedSigner never
+  repeats parts 1..N, so one missed frame stalls the capture. The fix belongs in the
+  scanner (`processURSequence` in `index.html`), using `KeylayUR.URDecoder`, which already
+  decodes fountain parts.
+- In `ur-native.mjs`: `decodeCryptoAccount` prints `00000000` when an output's origin omits
+  the fingerprint instead of using the account's fingerprint (this module then asks the
+  owner); `crypto-hdkey` is not decoded.
+- Nested segwit, Taproot, and more than 15 keys.
