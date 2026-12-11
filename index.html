@@ -12451,15 +12451,14 @@ function extractPayload(type, rawCbor) {
     let recvCounter = -1;        // Last accepted counter from peer; reject anything <= this
     
     // Animated QR sequence state
-    let urDecoder = null;
     let animatedSequence = [];
     let currentFrame = 0;
     let animationInterval = null;
     let isCapturingSequence = false;
 
-    // Manual UR sequence tracking (without full library)
-    let urFrames = new Map();
-    let urTotalFrames = 0;
+    // UR capture: KeylayUR's fountain decoder for the animation being scanned
+    let urDecoder = null;
+    let urTotalFrames = 0;       // pieces in that animation (the N in "seq-N")
     let urCurrentType = null;
     let lastScannedFrame = null;
 
@@ -13094,109 +13093,96 @@ function extractPayload(type, rawCbor) {
     // UR SEQUENCE PROCESSING
     // ============================================
 
+    // Animated UR capture. Every frame goes to KeylayUR's fountain decoder, including
+    // frames numbered above the piece count N. Encoders such as SeedSigner's keep
+    // counting past N with "mixed" frames (combinations of pieces) and never show
+    // 1..N again, so a reader that keeps only frames 1..N stalls for good after one
+    // missed frame; the fountain decoder rebuilds missed pieces from the mixed frames.
+    // When the message is complete it is re-encoded as pure parts 1..N with the same
+    // fragment length (the same frames the device showed) and relayed in that form,
+    // so the receiving side is unchanged.
     function processURSequence(urString) {
+      const match = urString.match(/^ur:([^\/]+)\/(\d+)-(\d+)\/(.+)$/i);
+      if (!match) {
+        return { success: true, data: urString, isComplete: true };   // single-part UR
+      }
+      if (lastScannedFrame === urString) return urCaptureProgress(urString);
+      lastScannedFrame = urString;
+
+      const type = match[1].toLowerCase();
+      const pieceCount = parseInt(match[3], 10);
+      if (!urDecoder || urCurrentType !== type || urTotalFrames !== pieceCount) {
+        startURCapture(type, pieceCount);        // first frame, or the camera moved to another code
+      }
       try {
-        if (DEBUG) console.log('🔍 Processing UR frame:', urString.substring(0, 50));
-        
-        if (lastScannedFrame === urString) {
-          if (DEBUG) console.log('⏭️ Duplicate frame detected, skipping...');
-          return { 
-            success: true, 
-            data: urString, 
-            isComplete: false, 
-            progress: urFrames.size > 0 ? Math.round((urFrames.size / urTotalFrames) * 100) : 0,
-            expectedPartCount: urTotalFrames
-          };
+        if (!urDecoder.receivePart(urString)) {
+          // Same type and piece count but a different message: start over with this frame.
+          startURCapture(type, pieceCount);
+          urDecoder.receivePart(urString);
         }
-        lastScannedFrame = urString;
-        
-        const match = urString.match(/^ur:([^\/]+)\/(\d+)-(\d+)\/(.+)$/i);
-        if (!match) {
-          return { success: true, data: urString, isComplete: true };
-        }
+      } catch (err) {
+        // A frame that fails its own checksum (a misread): skip it, keep the capture.
+        if (DEBUG) console.log('UR frame skipped:', err.message);
+        return urCaptureProgress(urString);
+      }
+      if (urDecoder.error) {
+        console.warn('UR capture failed, starting over:', urDecoder.error);
+        resetURCapture();
+        return urCaptureProgress(urString);
+      }
+      if (!urDecoder.isSuccess()) return urCaptureProgress(urString);
 
-        const type = match[1];
-        const currentFrame = parseInt(match[2]);
-        const totalFrames = parseInt(match[3]);
-
-        if (urCurrentType === null) {
-          urCurrentType = type;
-          urTotalFrames = totalFrames;
-          urFrames.clear();
-          if (DEBUG) console.log(`🆕 Starting new UR sequence: ${type}, ${totalFrames} frames`);
-        }
-
-        // [TB2] Mixed fountain parts carry a seqNum beyond the pure-part count M
-        // (seqNum > totalFrames). This manual tracker can only use the pure parts
-        // 1..M, so store nothing for a mixed part and exclude it from the count.
-        // Without this, urFrames.size could exceed urTotalFrames and the status
-        // line would show e.g. "UR: 7/7 frames — Need: 3", contradicting itself.
-        if (currentFrame < 1 || currentFrame > urTotalFrames) {
-          if (DEBUG) console.log(`↩︎ Ignoring non-pure UR part ${currentFrame}/${urTotalFrames} (mixed fountain frame)`);
-          return {
-            success: true,
-            data: urString,
-            isComplete: false,
-            progress: urFrames.size > 0 ? Math.round((urFrames.size / urTotalFrames) * 100) : 0,
-            expectedPartCount: urTotalFrames
-          };
-        }
-
-        if (urFrames.has(currentFrame)) {
-          if (DEBUG) console.log(`✅ Frame ${currentFrame} already captured`);
-          return { 
-            success: true, 
-            data: urString, 
-            isComplete: false, 
-            progress: Math.round((urFrames.size / urTotalFrames) * 100),
-            expectedPartCount: urTotalFrames
-          };
-        }
-
-        urFrames.set(currentFrame, urString);
-        if (DEBUG) console.log(`📥 Captured UR frame ${currentFrame}/${totalFrames}. Total frames: ${urFrames.size}`);
-        
-        const progress = Math.round((urFrames.size / urTotalFrames) * 100);
-        
-        const missingFrames = [];
-        for (let i = 1; i <= urTotalFrames; i++) {
-          if (!urFrames.has(i)) {
-            missingFrames.push(i);
-          }
-        }
-        
-        const isSequenceComplete = missingFrames.length === 0;
-        
-        if (isSequenceComplete) {
-          if (DEBUG) console.log(`🎉 UR sequence COMPLETE! All ${urTotalFrames} frames captured`);
-          let allFrames = [];
-          for (let i = 1; i <= urTotalFrames; i++) {
-            allFrames.push(urFrames.get(i));
-          }
-          
-          const combinedSequence = allFrames.join('\n');
-          urFrames.clear();
-          urCurrentType = null;
-          lastScannedFrame = null;
-          
-          return { success: true, data: combinedSequence, isComplete: true };
-        } else {
-          if (urFrames.size % 3 === 0 || urFrames.size === 1) {
-            if (DEBUG) console.log(`📊 UR Progress: ${urFrames.size}/${urTotalFrames} frames - missing: [${missingFrames.slice(0, 5).join(', ')}${missingFrames.length > 5 ? '...' : ''}]`);
-          }
-          
-          return { 
-            success: true, 
-            data: urString, 
-            isComplete: false, 
-            progress: progress,
-            expectedPartCount: urTotalFrames
-          };
-        }
-      } catch (error) {
-        console.warn('UR processing failed:', error);
+      try {
+        const parts = pureURParts(urDecoder.result.type, urDecoder.resultRawCBOR(), urDecoder.fountain.expectedFragmentLength);
+        resetURCapture();
+        return { success: true, data: parts.join('\n'), isComplete: true };
+      } catch (err) {
+        console.error('UR re-encode failed:', err);
+        resetURCapture();
         return { success: false, data: urString };
       }
+    }
+
+    function startURCapture(type, pieceCount) {
+      urDecoder = new KeylayUR.URDecoder();
+      urCurrentType = type;
+      urTotalFrames = pieceCount;
+    }
+
+    function resetURCapture() {
+      urDecoder = null;
+      urCurrentType = null;
+      urTotalFrames = 0;
+      lastScannedFrame = null;
+    }
+
+    // Pieces (1-based) the fountain decoder has recovered so far.
+    function urPiecesRecovered() {
+      return new Set(urDecoder ? urDecoder.fountain.receivedPartIndexes.map(i => i + 1) : []);
+    }
+
+    function urCaptureProgress(urString) {
+      return {
+        success: true,
+        data: urString,
+        isComplete: false,
+        progress: urDecoder ? Math.round(urDecoder.getProgress() * 100) : 0,
+        expectedPartCount: urTotalFrames,
+      };
+    }
+
+    // Re-encode a complete UR message as its pure parts 1..N, upper-case (QR
+    // alphanumeric mode, as devices show them), and check they decode back to it.
+    function pureURParts(type, cbor, fragmentLength) {
+      const enc = new KeylayUR.UREncoder(type, cbor, fragmentLength, 0);
+      const parts = [];
+      for (let i = 0; i < Math.max(1, enc.fragmentsLength); i++) parts.push(enc.nextPart().toUpperCase());
+      const check = new KeylayUR.URDecoder();
+      for (const part of parts) { if (check.isComplete()) break; check.receivePart(part); }
+      if (!check.isSuccess() || KeylayUR.bytesToHex(check.resultRawCBOR()) !== KeylayUR.bytesToHex(cbor)) {
+        throw new Error('re-encoded UR parts do not decode back to the captured message');
+      }
+      return parts;
     }
 
     // ============================================
@@ -13278,8 +13264,9 @@ function extractPayload(type, rawCbor) {
         const progress = result.progress || 0;
         const total = result.expectedPartCount || '?';
         
-        const missingStr = formatMissingFrames(urFrames, urTotalFrames, 1);
-        showScanStatus(`📱 UR: ${urFrames.size}/${total} frames - Need: ${missingStr}`, true, false);
+        const recovered = urPiecesRecovered();
+        const missingStr = formatMissingFrames(recovered, urTotalFrames, 1);
+        showScanStatus(`📱 UR: ${recovered.size}/${total} pieces - Need: ${missingStr} — keep the code in view`, true, false);
         return true;
       } else {
         if (DEBUG) console.log('❌ UR processing failed, treating as regular QR');
@@ -13314,10 +13301,7 @@ function extractPayload(type, rawCbor) {
     function resetAnimatedQRState() {
       isCapturingSequence = false;
       currentFrame = 0;
-      urFrames.clear();
-      urTotalFrames = 0;
-      urCurrentType = null;
-      lastScannedFrame = null;
+      resetURCapture();
       
       bbqrFrames.clear();
       bbqrTotalFrames = 0;
@@ -14257,24 +14241,13 @@ function extractPayload(type, rawCbor) {
           if (bbqrFrames.size > 0 && bbqrFrames.size < bbqrTotalFrames) {
             const missingStr = formatMissingFrames(bbqrFrames, bbqrTotalFrames);
             showScanStatus(`⏰ Timeout — got ${bbqrFrames.size}/${bbqrTotalFrames} BBQR frames. Missing: ${missingStr}. Try again.`, false, true);
-          } else if (urFrames.size > 0 && urFrames.size < urTotalFrames) {
-            if (urFrames.size > urTotalFrames * 0.5) {
-              let allFrames = [];
-              for (let i = 1; i <= urTotalFrames; i++) {
-                if (urFrames.has(i)) {
-                  allFrames.push(urFrames.get(i));
-                }
-              }
-              if (allFrames.length > 0) {
-                const partialSequence = allFrames.join('\n');
-                sendEncrypted(partialSequence, 'ur_partial').catch(err => {
-                  console.error('Failed to send partial UR sequence:', err);
-                });
-                showScanStatus(`⚠️ Partial sequence sent (${urFrames.size}/${urTotalFrames})`, true, false);
-              }
-            } else {
-              showScanStatus(`⚠️ Timeout - insufficient frames (${urFrames.size}/${urTotalFrames})`, false, true);
-            }
+          } else if (urDecoder) {
+            // An incomplete UR animation can never be decoded by a signing device, so
+            // nothing is relayed; say what was missing, as for BBQr.
+            const recovered = urPiecesRecovered();
+            const missingStr = formatMissingFrames(recovered, urTotalFrames, 1);
+            showScanStatus(`⏰ Timeout — got ${recovered.size}/${urTotalFrames} UR pieces. Missing: ${missingStr}. Try again.`, false, true);
+            resetURCapture();
           } else {
             showScanStatus(`⏰ Scan timeout`, false, true);
           }

@@ -11,6 +11,10 @@ the `index.html` release hash rather than by `verify-vendored.mjs`.
   `wsh(sortedmulti(...))#checksum` descriptor Sparrow imports (xpubs via base58check,
   key-origin `[fp/path]`, BIP-380 checksum).
 - Encode: any payload (PSBT) to an animated UR fountain sequence ("Show as UR").
+- Camera capture: the app's scanner feeds every frame of an animated UR to `URDecoder`,
+  fountain ("mixed") frames included, so a missed frame is rebuilt from later ones. The
+  finished message is re-encoded as pure parts 1..N (same fragment length) for the relay.
+  Tested by `tests/ur-capture.spec.js`.
 - Not yet: `crypto-hdkey`, `crypto-seed` (fall back to raw UR text).
 
 ## Files
