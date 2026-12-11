@@ -437,7 +437,7 @@ function readKeyExport(text) {
   if (partials.length === 1) {
     const p = partials[0];
     const asks = p.needs.includes('fingerprint')
-      ? "Enter your key's 8-character master fingerprint, shown with the key in your wallet or on your device."
+      ? "If your wallet can export the key for a multisig wallet, use that instead: it includes both (in Sparrow, the Export… button on the key's panel under Settings). Otherwise enter your key's 8-character master fingerprint, shown with the key in your wallet or on your device (in Sparrow, \"Master fingerprint\" on the same panel)."
       : '';
     const account = p.needs.includes('account')
       ? " The path is read from the key itself (m/48'/0'/account'/2'); the account is 0 unless you chose another when you made the key."

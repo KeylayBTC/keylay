@@ -199,5 +199,22 @@ ok('SeedSigner static export: one key, Zpub converted to xpub', r.choice === 'au
 const fourSources = buildWallet({ keys: [readKeyExport(BLUEWALLET).key, readKeyExport(NUNCHUK).key, r.key], threshold: 2 });
 ok('BlueWallet + Nunchuk + SeedSigner exports build one 2-of-3 wallet', fourSources.policy === '2 of 3');
 
+
+// ---- 14. formats taken from the wallets' own source code (Dec 10) ----
+// Coldcard firmware, shared/multisig.py export_multisig_xpubs(): ccxp-XXXXXXXX.json with
+// p2sh (m/45h), p2sh_p2wsh (Ypub), p2wsh (Zpub), *_desc templates, account, xfp.
+r = readKeyExport(fixture('coldcard-ccxp-export-modeled.json'));
+ok('Coldcard ccxp export (layout from firmware source): picks the P2WSH key, Zpub converted',
+  r.choice === 'auto' && r.key.expression === `[${AA_FP}/48'/0'/0'/2']${WSH0}`, r.message);
+// Sparrow, io/Bip129.java exportKeystore(): "BSMS 1.0", "00", [fp/path]xpub, label.
+r = readKeyExport(fixture('sparrow-keystore-export-bsms-modeled.txt'));
+ok('Sparrow keystore Export… (BSMS record, layout from Sparrow source): one key, read automatically',
+  r.choice === 'auto' && r.key.expression === `[${AA_FP}/48'/0'/0'/2']${WSH0}`, r.message);
+r = readKeyExport(WSH0);
+ok('bare xpub: the message points Sparrow users to Export… and to the Master fingerprint field', /Export…/.test(r.message) && /Master fingerprint/.test(r.message));
+// SeedSigner animated UR export, as Keylay decodes it (captured Dec 10 with the fountain fix).
+r = readKeyExport(fixture('seedsigner-export-xpub-animated-decoded.txt'));
+ok('SeedSigner animated export: the same key as its static export', r.choice === 'auto' && r.key.expression === readKeyExport(SEEDSIGNER).key.expression);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

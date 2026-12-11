@@ -32,9 +32,12 @@ fixtures; never fund a wallet built from them.**
 | Key with origin, as a Zpub | SeedSigner static xpub QR: `[73899086/48'/0'/0'/2']Zpub…` | `auto`; Zpub converted to xpub |
 | One key in a `wsh(...)` wrapper, with checksum | BlueWallet "share" of a vault key: `wsh([80c457c4/48'/0'/0'/2']xpub…)#zgme3t7c` | `auto`; checksum verified |
 | `wsh(cosigner(...))` lines | UR `crypto-account` as Keylay decodes it (SeedSigner, Keystone) | `auto`; the native-segwit line is used |
-| Coldcard JSON | `{"xfp", "p2wsh_deriv", "p2wsh"}` or `{"xfp", "bip48_2": {"deriv", "xpub"}}` | `auto`; Zpub converted to xpub |
+| Coldcard multisig xpub export | `ccxp-XXXXXXXX.json`: `p2sh` (m/45h), `p2sh_p2wsh` (Ypub), `p2wsh` (Zpub), `*_desc` templates, `account`, `xfp` (layout from Coldcard firmware `shared/multisig.py`) | `auto`; the P2WSH key is used, Zpub converted to xpub |
+| Coldcard generic JSON | `{"xfp", "bip48_2": {"deriv", "xpub"}}` | `auto` |
+| Sparrow key export | Settings → the key's panel → Export… (BSMS record: `BSMS 1.0`, `00`, `[fp/path]xpub`, label; layout from Sparrow `io/Bip129.java`) | `auto` |
+| SeedSigner animated QR | UR `crypto-account`, decoded by Keylay to `wsh([73899086/48'/0'/0'/2']xpub…)#…` | `auto` |
 | A whole wallet's descriptor | BSMS file, receive/change pair, multipath descriptor, Coldcard setup file, a throwaway "dummy" wallet | `pick` |
-| Bare xpub, Zpub, tpub, Vpub | Sparrow's xpub QR | `complete`: fingerprint and account asked |
+| Bare xpub, Zpub, tpub, Vpub | Sparrow's xpub QR (the key panel's QR button) | `complete`: fingerprint and account asked; the message points Sparrow users to Export… instead |
 | `[fingerprint]xpub` with no path | | `complete`: account asked |
 | Fingerprint `00000000` | What Keylay's UR decoder prints when an export omits it | `complete`: fingerprint asked |
 | Labeled text | `Fingerprint: …` / `Derivation: …` / the xpub, copied from a key-details screen | `auto` or `complete` |
@@ -67,6 +70,21 @@ lines or padded with spaces when copied.
 - `coldcardSetupFile`: Coldcard's multisig setup file (`Name`, `Policy`, `Derivation`,
   `Format: P2WSH`, one `XFP: xpub` line per key), also imported by Sparrow and others.
 
+**Which output each wallet imports** (read from each project's source code on
+2026-12-10, not yet run; Nunchuk from the 2026-10-08 import test):
+
+| Output | Sparrow | BlueWallet | Coldcard | Nunchuk |
+|---|---|---|---|---|
+| `descriptor` (one line, `/<0;1>/*`) | yes (Output Descriptor import; checksum verified) | yes | yes | yes |
+| `receiveDescriptor` alone | yes | yes | yes | yes |
+| receive and change as two lines | yes (reads the first) | **no**: counts every key twice | **no**: joins the lines into one, so the checksum fails | yes |
+| `coldcardSetupFile` | yes (Coldcard Multisig import) | yes | yes | not checked |
+| BSMS Round-2 | only with the correct first address, which this module can't compute | not read | not checked | yes |
+
+So the screen offers `descriptor` first and `coldcardSetupFile` second, and never the
+two-line pair. Coldcard refuses any setup file or descriptor that doesn't include its own
+key, which is the on-device check this design relies on.
+
 Not produced: addresses. Computing them needs secp256k1 arithmetic the browser doesn't
 provide natively, so the BSMS Round-2 file (whose fourth line is the first address) is
 left out. Devices show the addresses.
@@ -74,25 +92,23 @@ left out. Devices show the addresses.
 ## Run the test
 
 ```bash
-node tools/wallet-setup-test.mjs     # expect: 68 passed, 0 failed
+node tools/wallet-setup-test.mjs     # expect: 72 passed, 0 failed
 ```
 
 No packages to install. Expected values come from outside this code: the MSP
 `assembly.json` vector and its Python verifier (descriptor checksums), an independent
 Python base58check (Zpub/tpub/Vpub strings), keys generated with embit (an independent
-Python bitcoin library) from the public BIP-39 test mnemonic, and real exports from
-BlueWallet, Nunchuk, and SeedSigner. See `tests/fixtures/wallet-setup/README.md`.
+Python bitcoin library) from the public BIP-39 test mnemonic, real exports from
+BlueWallet, Nunchuk, and SeedSigner (static and animated), and Coldcard and Sparrow
+exports built from those projects' source code. See `tests/fixtures/wallet-setup/README.md`.
 
 ## Not yet
 
-- Real exports from Coldcard Q and SeedSigner's animated (UR) QR, and a real Sparrow xpub
-  QR. Coldcard JSON and `crypto-account` inputs are modeled from the formats as documented.
-- Keylay's QR scanner can't yet capture SeedSigner's animated UR export: it keeps only
-  parts numbered 1..N and ignores fountain parts (numbered above N), and SeedSigner never
-  repeats parts 1..N, so one missed frame stalls the capture. The fix belongs in the
-  scanner (`processURSequence` in `index.html`), using `KeylayUR.URDecoder`, which already
-  decodes fountain parts.
+- A real Coldcard Q export. The Coldcard and Sparrow export fixtures are built from those
+  projects' source code with independently generated keys, not captured from devices.
 - In `ur-native.mjs`: `decodeCryptoAccount` prints `00000000` when an output's origin omits
   the fingerprint instead of using the account's fingerprint (this module then asks the
-  owner); `crypto-hdkey` is not decoded.
+  owner). SeedSigner includes the fingerprint; other devices are unchecked. `crypto-hdkey`
+  is not decoded.
+- Animated UR capture from SeedSigner needs the scanner fix on `main` (8c78c9e).
 - Nested segwit, Taproot, and more than 15 keys.
