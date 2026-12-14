@@ -15,6 +15,12 @@ the `index.html` release hash rather than by `verify-vendored.mjs`.
   fountain ("mixed") frames included, so a missed frame is rebuilt from later ones. The
   finished message is re-encoded as pure parts 1..N (same fragment length) for the relay.
   Tested by `tests/ur-capture.spec.js`.
+- Bounded against crafted input (external finding E7): every declared CBOR length and
+  item count is checked against the bytes present, nesting is capped at 32, indefinite and
+  64-bit lengths are refused, a fountain part must have no trailing bytes and a part count
+  consistent with its message and fragment lengths (at most 1,000 parts, 1 MB), mixed parts
+  combining more than 64 pieces are ignored, and unresolved mixed parts are capped.
+  Tested by `ur-bounds-test.mjs`.
 - Not yet: `crypto-hdkey`, `crypto-seed` (fall back to raw UR text).
 
 ## Files
@@ -39,6 +45,7 @@ npm init -y                       # once, if no package.json
 npm i -D @ngraveio/bc-ur cbor-sync @keystonehq/bc-ur-registry
 node ur-oracle-test.mjs           # expect: ALL PASS  pass=81 fail=0
 node verify-ur-sync.mjs           # expect: PASS
+node ur-bounds-test.mjs           # expect: 23 passed, 0 failed
 ```
 
 ## Why native (not the bc-ur bundle)
