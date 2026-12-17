@@ -6,7 +6,7 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
-## [0.9.3] — Unreleased
+## [0.9.3] — 2026-12-17
 
 Client fixes, the three open client findings from the October 2026 external report
 (E5, E6, E7), and contributed tooling. No protocol change: 0.9.x clients interoperate.
