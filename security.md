@@ -5,9 +5,9 @@
 **Review scope:** Cryptographic correctness, protocol claims, relay trust model, server hardening
 **Methodology:** Manual source review, claim-vs-code differential analysis (internal revisions R1–R5); the October 2026 external report was reproduced by the researcher against a local server only
 **Original review:** April 2, 2026
-**This revision:** October 2026 (external researcher report; app v0.9.1)
-**Changes since R5:** An independent researcher privately reported nine findings (E1–E9) on October 16, 2026 — the first outside review of Keylay. The three relay findings (E1–E3) are resolved in v0.9.1, a relay-only release: `server.js` changed, `index.html` changed only in its version string, and the protocol is unchanged (v0.9.0 and v0.9.1 clients interoperate; both are protocol v2). Six findings (E4–E9) are open. None of them breaks confidentiality: the relay still cannot read payloads. Details in "External researcher report (October 2026, app v0.9.1)" below.
-**Reviewed against:** app v0.9.1 (protocol v2). The R5 line-by-line checks were run against v0.9.0; v0.9.1 changed only `server.js` (plus the client's version string).
+**This revision:** October 2026 (external researcher report; app v0.9.1). Status of findings updated December 2026 for app v0.9.3.
+**Changes since R5:** An independent researcher privately reported nine findings (E1–E9) on October 16, 2026 — the first outside review of Keylay. The three relay findings (E1–E3) are resolved in v0.9.1, a relay-only release: `server.js` changed, `index.html` changed only in its version string, and the protocol is unchanged (v0.9.0 and v0.9.1 clients interoperate; both are protocol v2). Since then, v0.9.2 added operator guidance for E4 and ended the reconnect loop in E9, and v0.9.3 resolved E5, E6, and E7 in the client. E4, E8, and the rest of E9 are open. None of them breaks confidentiality: the relay still cannot read payloads. Details in "External researcher report (October 2026, app v0.9.1)" below.
+**Reviewed against:** app v0.9.1 (protocol v2). The R5 line-by-line checks were run against v0.9.0; v0.9.1 changed only `server.js` (plus the client's version string). The v0.9.2 and v0.9.3 fixes were checked by the maintainers' automated tests (`tools/ur-bounds-test.mjs`, `tests/received-data.spec.js`, `tests/ur-capture.spec.js`), not by a new review revision.
 **Status:** Internal review — not a formal third-party security audit. Also covers one external researcher report (October 2026), which is likewise not an audit.
 
 ---
@@ -36,13 +36,13 @@ Every security property stated in the Keylay security page was traced to its cor
 
 ## What was confirmed
 
-The core cryptographic and operational claims check out against the deployed code, with two qualifications from the October 2026 external report, both open: replay protection has a race that can re-admit a replayed message (E5), and a malicious relay can still reflect a client's own ciphertext back to it, replay old `hello` messages after a reconnect, and forge unauthenticated control messages (E9). Neither breaks confidentiality. With those noted:
+The core cryptographic and operational claims check out against the deployed code, with one qualification from the October 2026 external report, still open: a malicious relay can still reflect a client's own ciphertext back to it, replay old `hello` messages after a reconnect, and forge unauthenticated control messages (E9). It does not break confidentiality. (A second qualification, a race in replay protection, E5, was resolved in v0.9.3.) With that noted:
 
 - The relay sees only AES-GCM ciphertext and a derived channel hash (plus each envelope's transfer format and counter, which are authenticated but not encrypted) — never plaintext or the raw session code. Since v0.9.0 the channel hash is derived from the PBKDF2-stretched code, not the raw code, so inverting it costs one full stretch per guess.
 - The HMAC handshake prevents relay key substitution without code knowledge. (It has no key-confirmation step, so a relay can replay an old `hello` after a reconnect — see E9, open.)
 - Forward secrecy holds as implemented. Ephemeral X25519 private keys are set to null immediately after session key derivation. Learning the code after a session ends does not decrypt past traffic.
 - No session key is transmitted. Both peers derive the AES-256-GCM key locally from X25519 shared bits processed through HKDF, with the stretched code as the HKDF salt and the info field binding the key to the channel identifier and the sorted pair of ephemeral public keys.
-- The authenticated header (AAD = protocol tag, message type, channel identifier, payload format, counter) prevents replay of recorded ciphertext and relay-side alteration of any header field. The receive-side counter is advanced only after successful decryption. *Qualified by E5 (open):* concurrent message handlers can move the receive counter backward, so the counter is not strictly monotonic and a replay can be re-admitted. Because the header records no direction, a relay can also reflect a client's own ciphertext back to it (E9, open).
+- The authenticated header (AAD = protocol tag, message type, channel identifier, payload format, counter) prevents replay of recorded ciphertext and relay-side alteration of any header field. The receive-side counter is advanced only after successful decryption. Before v0.9.3, concurrent message handlers could move the receive counter backward and re-admit a replay (E5); since v0.9.3 incoming messages are handled one at a time. Because the header records no direction, a relay can also reflect a client's own ciphertext back to it (E9, open).
 - Unencrypted data messages are explicitly rejected by the client.
 - The server correctly enforces two-peer session limits.
 - No full IP addresses are logged — truncateIp() reduces every address to its /16 prefix before any log entry is written.
@@ -59,7 +59,7 @@ The core cryptographic and operational claims check out against the deployed cod
 security.html claimed the current deployment uses 100,000 iterations; target V1 is 300,000. The code had been using 300,000 all along. Security page updated.
 
 **D-02: Replay protection described as absent — resolved.**
-security.html claimed "Replay protection is not yet deployed." Counter-bound AAD and strict monotonic counter enforcement were already deployed. Security page updated. (October 2026: the external report found a race in this enforcement — see E5.)
+security.html claimed "Replay protection is not yet deployed." Counter-bound AAD and strict monotonic counter enforcement were already deployed. Security page updated. (October 2026: the external report found a race in this enforcement — see E5, resolved in v0.9.3.)
 
 **D-03: Hello wire format described incorrectly — resolved.**
 security.html described hello as carried inside a data envelope. The code sends `{type:"hello", pubkey, sig}` directly. Security page updated.
@@ -161,7 +161,7 @@ R4 described a fix ("derive the salt per session from the channel identifier"). 
 
 On October 16, 2026, an independent security researcher privately reported nine findings by email. The findings were reproduced only against a local server and responsibly disclosed. This is the first outside review of Keylay; it is a researcher's report, not an audit. We thank them for their careful report and responsible disclosure. (Credit will be updated at the reporter's request.)
 
-**None of these findings breaks confidentiality: the relay still cannot read payloads.** The three relay findings are resolved in v0.9.1, a relay-only release (`server.js` changed for the first time since the v0.7.x era; `index.html` changed only in its version string; protocol unchanged). The other six are open, under review or planned for a later release; all are client-side except E4.
+**None of these findings breaks confidentiality: the relay still cannot read payloads.** The three relay findings are resolved in v0.9.1, a relay-only release (`server.js` changed for the first time since the v0.7.x era; `index.html` changed only in its version string; protocol unchanged). The three client findings E5–E7 are resolved in v0.9.3. v0.9.2 added operator guidance for E4 and fixed the reconnect loop in E9. E4, E8, and the rest of E9 are open; all are client-side except E4.
 
 **E1: Relay crash on a malformed WebSocket frame — resolved in v0.9.1.**
 There was no per-socket `error` handler, so a malformed WebSocket frame (oversized, invalid UTF-8, or with reserved bits set) sent by any visitor crashed the relay process. Fix: every connection now has its own error handler. Severity: critical (availability).
@@ -173,52 +173,44 @@ On any disconnect, the relay looped over every session and sent `peer_left` to a
 `join` accepted codes of any type and length and unlimited sessions per connection; a connection that never joined but answered pings held a slot indefinitely; and the per-IP cap was keyed on the full IPv6 address, so one IPv6 user could open many "different" addresses. Fix: channel codes must be 32 lowercase hex characters; one session per connection; a 30-second deadline to join; IPv6 addresses counted per /64. Severity: high (availability/resources).
 
 **E4: Per-IP cap depends on reverse-proxy configuration — open.**
-Behind a reverse proxy without `TRUST_PROXY` set, every connection appears to come from the proxy, so the per-IP cap collapses into a global cap. With `TRUST_PROXY` set but a proxy that does not overwrite `X-Real-IP`, a client can spoof that header. This is a deployment issue; operator configuration guidance is planned. Severity: medium (deployment).
+Behind a reverse proxy without `TRUST_PROXY` set, every connection appears to come from the proxy, so the per-IP cap collapses into a global cap. With `TRUST_PROXY` set but a proxy that does not overwrite `X-Real-IP`, a client can spoof that header. This is a deployment issue. v0.9.2 added operator guidance to `DEPLOYMENT.md` (listen address, `TRUST_PROXY`, and the proxy header it depends on), made the relay listen only on 127.0.0.1 by default so clients cannot bypass the proxy, and logs startup warnings for unsafe combinations. It stays open because the outcome depends on each operator's configuration. Severity: medium (deployment).
 
-**E5: Replay-counter race — open.**
-Concurrent message handlers can move the receive counter backward, re-admitting a replayed message. This contradicts the "strict monotonic" counter claim (see D-02 and "What was confirmed"). Severity: medium.
+**E5: Replay-counter race — resolved in v0.9.3.**
+Concurrent message handlers could move the receive counter backward, re-admitting a replayed message. This contradicted the "strict monotonic" counter claim (see D-02 and "What was confirmed"). Fix: incoming data messages are handled one at a time, in arrival order; the counter is checked before anything on screen changes and advanced only after the message decrypts. Severity: medium.
 
-**E6: Received filename not sanitized — open.**
-A received binary file is saved under a filename chosen by the peer, unsanitized, with no check that the content is a PSBT. A malicious cosigner could deliver a misleadingly named file. Severity: medium.
+**E6: Received filename not sanitized — resolved in v0.9.3.**
+A received binary file was saved under a filename chosen by the peer, unsanitized, with no check that the content is a PSBT. A malicious cosigner could deliver a misleadingly named file. Fix: a received binary file must be a PSBT or it is refused before it is shown or offered for saving; a PSBT is saved as `keylay-psbt-<time>.psbt`; the sender's filename is shown only as a label, with control and bidirectional-override characters removed and its length capped. Severity: medium.
 
-**E7: UR/CBOR decoder unbounded — open.**
-The UR/CBOR decoder places no bounds on declared lengths or nesting depth, so a crafted QR code or pasted text can hang or crash the tab. Severity: medium.
+**E7: UR/CBOR decoder unbounded — resolved in v0.9.3.**
+The UR/CBOR decoder placed no bounds on declared lengths or nesting depth, so a crafted QR code or pasted text could hang or crash the tab. Fix: every declared length and item count is checked against the data present; nesting is capped at 32 levels; indefinite and 64-bit lengths are refused; multi-part URs are limited to 1,000 parts and 1 MB; fountain parts that combine more than 64 fragments are ignored and the number of stored mixed parts is capped. Crafted inputs that took 12 seconds or hung the tab now fail in milliseconds (`tools/ur-bounds-test.mjs`, run in CI). Severity: medium.
 
 **E8: Low-entropy warning misses human patterns — open.**
 The soft warning added for S6 does not catch common human patterns such as `bitcoin2024`. Because the KDF salt is fixed (S11), such codes are the realistic exposure to an offline sweep. Severity: medium/low.
 
-**E9: Relay-initiated manipulations — open.**
-A malicious relay can reflect a client's own ciphertext back to it (the authenticated header records no direction); replay old `hello` messages after a reconnect (there is no key confirmation); and send forged `peer_left` and role control messages, which are not authenticated. A relay that accepts and then immediately closes connections causes an endless reconnect loop at about one attempt per second. Severity: low (relay-initiated).
+**E9: Relay-initiated manipulations — partly resolved in v0.9.2; the rest open.**
+A malicious relay can reflect a client's own ciphertext back to it (the authenticated header records no direction); replay old `hello` messages after a reconnect (there is no key confirmation); and send forged `peer_left` and role control messages, which are not authenticated. A relay that accepts and then immediately closes connections caused an endless reconnect loop at about one attempt per second; v0.9.2 fixed this part (the retry counter is reset only when the relay admits the client, so the client gives up after 10 attempts, about three minutes). The reflection, `hello` replay, and unauthenticated control messages remain open. Severity: low (relay-initiated).
 
-**Also reported (publicly, not embargoed):** the self-hosting CSP bug — `connect-src 'self' wss://app.keylay.org` blocks `ws://localhost:8080`, so a self-hosted relay is blocked and the app falls back to the cloud relay; `npm test` resolution; and CI (continuous integration — automated testing on each change).
+**Also reported (publicly, not embargoed):** the self-hosting CSP bug — `connect-src 'self' wss://app.keylay.org` blocks `ws://localhost:8080`, so a self-hosted relay is blocked and the app falls back to the cloud relay; `npm test` resolution; and CI (continuous integration — automated testing on each change). All three are resolved by contributed fixes: the CSP (#4, in v0.9.3), `npm test` (#5), and CI (#6).
 
 ---
 
 ## What remains open
 
-Seven findings are open. None of them breaks confidentiality.
+Four findings are open. None of them breaks confidentiality.
 
 One is disclosed as accepted by design:
 
 **S11 — fixed KDF salt.** Inherent to deriving a rendezvous identifier from a shared code; see Revision 4 → 5 above. Not scheduled for change.
 
-Six are from the October 2026 external report, under review or planned for a later release (see "External researcher report" above):
+Three are from the October 2026 external report, planned for a later release (see "External researcher report" above):
 
-**E4 — per-IP cap depends on reverse-proxy configuration** (medium, deployment). Operator configuration guidance planned.
-
-**E5 — replay-counter race** (medium, client).
-
-**E6 — received filename not sanitized, no PSBT check** (medium, client).
-
-**E7 — UR/CBOR decoder unbounded** (medium, client).
+**E4 — per-IP cap depends on reverse-proxy configuration** (medium, deployment). Operator guidance shipped in v0.9.2; the outcome depends on each operator's setup.
 
 **E8 — low-entropy warning misses human patterns** (medium/low, client).
 
-**E9 — relay-initiated reflection, hello replay, unauthenticated control messages, reconnect loop** (low, client).
+**E9 — relay-initiated reflection, hello replay, unauthenticated control messages** (low, client). The reconnect-loop part was fixed in v0.9.2.
 
 Also open:
-
-**Self-hosting CSP bug.** The CSP's `connect-src` blocks a local relay at `ws://localhost:8080`, so a self-hosted relay is refused and the app falls back to the cloud relay (visible in the status indicator). Fix planned; workaround: add your relay's origin to `connect-src`.
 
 **Relay global connection cap.** Not fixed, stated honestly: the relay's 100-connection global cap can still be filled by a determined attacker using about 10 IPv4 addresses (10 connections each) or many IPv6 /64 ranges. Mitigations (a higher cap, a per-/48 cap) are planned.
 
@@ -242,4 +234,4 @@ The full technical report, including annotated code paths, severity ratings, and
 
 ---
 
-*Review date: October 2026 (external researcher report, received October 16, 2026 — app v0.9.1, protocol v2. Resolved in v0.9.1, relay only: E1 relay crash on malformed frame, E2 one disconnect reset every session, E3 loose join and connection limits. Open: E4 reverse-proxy per-IP cap (deployment), E5 replay-counter race, E6 unsanitized received filename, E7 unbounded UR/CBOR decoder, E8 weak-code warning gaps, E9 relay-initiated manipulations. None breaks confidentiality.) Prior: September 2026 (R5 — app v0.9.0, protocol v2. Resolved in v0.9.0: S12 channel identifier invertible offline, S3 unauthenticated `format` field, S4 unbounded relayed decompression, S5 vendored-library provenance. Open, accepted by design: S11 fixed KDF salt. security.html updated to match.) Prior: August 2026 (R4 — app v0.8.0. Resolved in v0.8.0: S1 URL code exposure, S2 exportable ephemeral key, S6 low-entropy-code warning. Disclosed open, scheduled: S3 unauthenticated `format` field and S11 fixed KDF salt (protocol v2); S4 unbounded relayed decompression and S5 vendored-library provenance (next release). security.html updated to match. Prior: R3 April 2026 — all then-open items resolved; R1/R2 April 2026.)*
+*Status update: December 2026 (app v0.9.3, protocol v2; no new review revision). Resolved in v0.9.3: E5 replay-counter race, E6 unsanitized received filename, E7 unbounded UR/CBOR decoder, and the self-hosting CSP bug (contributed). Partly resolved in v0.9.2: E9 reconnect loop; operator guidance for E4. Open: E4 (deployment), E8, E9 reflection, hello replay, and unauthenticated control messages. security.html updated to match.) Prior: October 2026 (external researcher report, received October 16, 2026 — app v0.9.1, protocol v2. Resolved in v0.9.1, relay only: E1 relay crash on malformed frame, E2 one disconnect reset every session, E3 loose join and connection limits. Open: E4 reverse-proxy per-IP cap (deployment), E5 replay-counter race, E6 unsanitized received filename, E7 unbounded UR/CBOR decoder, E8 weak-code warning gaps, E9 relay-initiated manipulations. None breaks confidentiality.) Prior: September 2026 (R5 — app v0.9.0, protocol v2. Resolved in v0.9.0: S12 channel identifier invertible offline, S3 unauthenticated `format` field, S4 unbounded relayed decompression, S5 vendored-library provenance. Open, accepted by design: S11 fixed KDF salt. security.html updated to match.) Prior: August 2026 (R4 — app v0.8.0. Resolved in v0.8.0: S1 URL code exposure, S2 exportable ephemeral key, S6 low-entropy-code warning. Disclosed open, scheduled: S3 unauthenticated `format` field and S11 fixed KDF salt (protocol v2); S4 unbounded relayed decompression and S5 vendored-library provenance (next release). security.html updated to match. Prior: R3 April 2026 — all then-open items resolved; R1/R2 April 2026.)*
