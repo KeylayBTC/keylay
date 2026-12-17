@@ -51,6 +51,6 @@ echo "==> Website deploy complete."
 
 echo
 echo "==> Verify from any machine:"
-echo "    curl -s https://keylay.org/security.html | grep -c 'Open items'       # expect 1"
+echo "    curl -s https://keylay.org/security.html | grep -c '>Open items<'     # expect 1 (the section heading)"
 echo "    curl -s https://keylay.org/security.html | grep -c 'No open issues'   # expect 0"
 echo "    curl -s https://app.keylay.org/ | sha256sum                           # app must be UNCHANGED"
