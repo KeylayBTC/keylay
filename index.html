@@ -4,8 +4,11 @@
   <meta charset="UTF-8">
   <!--
     Content-Security-Policy (Option 2 — Keylay v1).
-    connect-src is pinned to same-origin plus the canonical hosted relay; a
-    self-hoster replaces the wss:// host below with their own.
+    connect-src is pinned to same-origin, the local relay (WS_LOCAL_URL, tried
+    first when the page is served from localhost), and the canonical hosted
+    relay; a self-hoster replaces the wss:// host below with their own.
+    upgrade-insecure-requests is deliberately omitted: WebKit applies it to
+    ws://localhost and rewrites the local relay URL to wss://, which fails.
 
     XSS defense in depth, open work: the script-src allowlist currently uses
     'unsafe-inline' because the app ships as a single-file inline script
@@ -19,7 +22,7 @@
     those belong in an HTTP header at the static-hosting layer. See
     DEPLOYMENT.md if/when that's set up.
   -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' wss://app.keylay.org; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; manifest-src 'self'; worker-src 'self' blob:; upgrade-insecure-requests">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws://localhost:8080 wss://app.keylay.org; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; manifest-src 'self'; worker-src 'self' blob:">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Keylay Encrypted QR Relay</title>
   <style>
@@ -10858,33 +10861,45 @@ function cborEncodePart(seqNum, seqLen, msgLen, checksum, fragment) {
     cborBytes(fragment),
   ]);
 }
-// Minimal CBOR reader. Returns {value, next}. Handles uint, bytes, text, array; tags -> {tag}.
-function cborRead(bytes, pos) {
+// Minimal CBOR reader. Returns {value, next}. Handles uint, bytes, text, array, map,
+// tags -> {tag, val}, and simple values. [E7] Bounded against crafted input: every
+// declared length and item count is checked against the bytes actually present before
+// anything is read or allocated, nesting is capped, and indefinite or 64-bit lengths
+// are refused, so a hostile QR code or pasted text fails fast instead of hanging.
+const CBOR_MAX_DEPTH = 32;
+function cborRead(bytes, pos, depth = 0) {
+  if (depth > CBOR_MAX_DEPTH) throw new Error('cbor: nested too deeply');
+  if (pos >= bytes.length) throw new Error('cbor: truncated');
   const ib = bytes[pos];
   const major = ib >> 5;
   const info = ib & 0x1f;
   let p = pos + 1;
+  const need = (n) => { if (p + n > bytes.length) throw new Error('cbor: truncated'); };
   let len;
   if (info < 24) len = info;
-  else if (info === 24) { len = bytes[p]; p += 1; }
-  else if (info === 25) { len = (bytes[p] << 8) | bytes[p+1]; p += 2; }
-  else if (info === 26) { len = ((bytes[p]<<24)|(bytes[p+1]<<16)|(bytes[p+2]<<8)|bytes[p+3]) >>> 0; p += 4; }
+  else if (info === 24) { need(1); len = bytes[p]; p += 1; }
+  else if (info === 25) { need(2); len = (bytes[p] << 8) | bytes[p+1]; p += 2; }
+  else if (info === 26) { need(4); len = ((bytes[p]<<24)|(bytes[p+1]<<16)|(bytes[p+2]<<8)|bytes[p+3]) >>> 0; p += 4; }
+  else if (major === 7 && info >= 20 && info <= 23) len = info;
   else throw new Error('cbor: unsupported length encoding ' + info);
+  const remaining = bytes.length - p;
   if (major === 0) return { value: len, next: p };
-  if (major === 2) { const v = bytes.slice(p, p + len); return { value: v, next: p + len }; }
-  if (major === 3) { const v = new TextDecoder().decode(bytes.slice(p, p + len)); return { value: v, next: p + len, isText: true }; }
+  if (major === 2) { if (len > remaining) throw new Error('cbor: truncated'); const v = bytes.slice(p, p + len); return { value: v, next: p + len }; }
+  if (major === 3) { if (len > remaining) throw new Error('cbor: truncated'); const v = new TextDecoder().decode(bytes.slice(p, p + len)); return { value: v, next: p + len, isText: true }; }
   if (major === 4) {
+    if (len > remaining) throw new Error('cbor: truncated');        // every item takes at least one byte
     const arr = [];
-    for (let i = 0; i < len; i++) { const r = cborRead(bytes, p); arr.push(r.value); p = r.next; }
+    for (let i = 0; i < len; i++) { const r = cborRead(bytes, p, depth + 1); arr.push(r.value); p = r.next; }
     return { value: arr, next: p, isArray: true };
   }
   if (major === 5) { // map -> Map
+    if (len * 2 > remaining) throw new Error('cbor: truncated');    // every entry takes at least two bytes
     const m = new Map();
-    for (let i = 0; i < len; i++) { const k = cborRead(bytes, p); const v = cborRead(bytes, k.next); m.set(k.value, v.value); p = v.next; }
+    for (let i = 0; i < len; i++) { const k = cborRead(bytes, p, depth + 1); const v = cborRead(bytes, k.next, depth + 1); m.set(k.value, v.value); p = v.next; }
     return { value: m, next: p, isMap: true };
   }
   if (major === 6) { // tag -> { tag, val } (content decoded)
-    const inner = cborRead(bytes, p);
+    const inner = cborRead(bytes, p, depth + 1);
     return { value: { tag: len, val: inner.value }, next: inner.next, isTag: true };
   }
   if (major === 7) { // simple: 20=false 21=true 22=null 23=undefined
@@ -10896,11 +10911,24 @@ function cborRead(bytes, pos) {
   }
   throw new Error('cbor: unsupported major type ' + major);
 }
+// [E7] Limits on a multi-part UR. Real animations are far smaller: a 100 KB PSBT at
+// 100-byte fragments is 1,000 parts. The relay itself carries at most 256 KB.
+const UR_MAX_MESSAGE_BYTES = 1000000;
+const UR_MAX_PARTS = 1000;
 function cborDecodePart(bytes) {
   const r = cborRead(bytes, 0);
+  if (r.next !== bytes.length) throw new Error('cbor: trailing bytes after part');
   if (!r.isArray || r.value.length !== 5) throw new Error('cbor: not a 5-element part array');
   const [seqNum, seqLen, msgLen, checksum, fragment] = r.value;
   if (!(fragment instanceof Uint8Array)) throw new Error('cbor: fragment not bytes');
+  for (const v of [seqNum, seqLen, msgLen, checksum]) {
+    if (typeof v !== 'number' || !Number.isInteger(v)) throw new Error('ur: part header is not four integers');
+  }
+  if (seqNum < 1) throw new Error('ur: bad sequence number');
+  if (msgLen < 1 || msgLen > UR_MAX_MESSAGE_BYTES) throw new Error('ur: message length out of range');
+  if (fragment.length < 1) throw new Error('ur: empty fragment');
+  if (seqLen < 1 || seqLen > UR_MAX_PARTS) throw new Error('ur: too many parts');
+  if (seqLen !== Math.ceil(msgLen / fragment.length)) throw new Error('ur: part count does not match message and fragment lengths');
   return { seqNum, seqLen, msgLen, checksum, fragment };
 }
 
@@ -10990,6 +11018,7 @@ function xorInto(a, b) {
 }
 
 // ---------- Fountain decoder (port of bc-ur FountainDecoder) ----------
+const FOUNTAIN_MAX_MIXED_DEGREE = 64;
 class FountainDecoder {
   constructor() {
     this.result = undefined; this.error = undefined;
@@ -11032,7 +11061,8 @@ class FountainDecoder {
     if (this.receivedPartIndexes.includes(fragmentIndex)) return;
     this.simpleParts.push({ key: part.indexes, value: part });
     this.receivedPartIndexes.push(fragmentIndex);
-    if (arraysEqualUnordered(this.receivedPartIndexes, this.expectedPartIndexes)) {
+    // received indexes are unique and all within 0..seqLen-1, so equal counts mean complete
+    if (this.receivedPartIndexes.length === this.expectedPartIndexes.length) {
       const sorted = this.simpleParts.map(p => p.value).sort((a, b) => a.indexes[0] - b.indexes[0]);
       const message = concatBytes(sorted.map(p => p.fragment)).slice(0, this.expectedMessageLength);
       if (crc32(message) === this.expectedChecksum) this.result = message;
@@ -11042,12 +11072,22 @@ class FountainDecoder {
     }
   }
   processMixedPart(part) {
+    // [E7] Bound the work a crafted animation can cause: ignore mixed parts that combine
+    // more than FOUNTAIN_MAX_MIXED_DEGREE pieces (only possible above that many pieces;
+    // low-degree parts still complete the message), and keep at most a bounded number
+    // of unresolved mixed parts, dropping the oldest.
+    if (part.indexes.length > FOUNTAIN_MAX_MIXED_DEGREE) return;
     if (this.mixedParts.some(({ key }) => arraysEqualUnordered(key, part.indexes))) return;
     let p2 = part;
     for (const { value: p } of this.simpleParts) p2 = this.reducePartByPart(p2, p);
     for (const { value: p } of this.mixedParts) p2 = this.reducePartByPart(p2, p);
     if (p2.indexes.length === 1) this.queuedParts.push(p2);
-    else { this.reduceMixedBy(p2); this.mixedParts.push({ key: p2.indexes, value: p2 }); }
+    else {
+      this.reduceMixedBy(p2);
+      this.mixedParts.push({ key: p2.indexes, value: p2 });
+      const cap = 2 * this.expectedPartIndexes.length + 64;
+      if (this.mixedParts.length > cap) this.mixedParts.splice(0, this.mixedParts.length - cap);
+    }
   }
   processQueuedItem() {
     const part = this.queuedParts.shift();
@@ -11370,8 +11410,8 @@ function extractPayload(type, rawCbor) {
   </script>
 
   <script>
-    // *** Keylay v0.9.2 - BINARY FILE RELAY + BBQR ENCODE/DECODE ***
-    console.log("🚀 Keylay v0.9.2 - Binary PSBT relay, BBQR encoder, corrected BBQR decoder");
+    // *** Keylay v0.9.3 - BINARY FILE RELAY + BBQR ENCODE/DECODE ***
+    console.log("🚀 Keylay v0.9.3 - Binary PSBT relay, BBQR encoder, corrected BBQR decoder");
     
     // ============================================
     // CONSTANTS
@@ -12153,8 +12193,14 @@ function extractPayload(type, rawCbor) {
           const parsed = JSON.parse(lastReceivedData);
           if (parsed.isBinary && parsed.data) {
             const bytes = Uint8Array.from(atob(parsed.data), c => c.charCodeAt(0));
-            saveToFile(bytes, parsed.filename || 'keylay-received.psbt', 'application/octet-stream');
-            showScanStatus(`✓ Downloaded ${parsed.filename}`, true, true);
+            if (!isBinaryPSBT(bytes)) {
+              showScanStatus('❌ Not a PSBT — not saved', false, true);
+              return;
+            }
+            // [E6] Saved under a name Keylay chooses, never the name the sender chose.
+            const filename = generateFilename({ type: 'psbt', extension: '.psbt' });
+            saveToFile(bytes, filename, 'application/octet-stream');
+            showScanStatus(`✓ Downloaded as ${filename}`, true, true);
             return;
           }
         } catch (e) { /* fall through to text download */ }
@@ -12200,6 +12246,26 @@ function extractPayload(type, rawCbor) {
         bytes[0] === 0x70 && bytes[1] === 0x73 &&
         bytes[2] === 0x62 && bytes[3] === 0x74 &&
         bytes[4] === 0xff;
+    }
+
+    // [E6] Is this decrypted 'binary' message a PSBT envelope ({ isBinary, data, filename })?
+    function receivedBinaryIsPSBT(text) {
+      try {
+        const parsed = JSON.parse(text);
+        if (!parsed || parsed.isBinary !== true || typeof parsed.data !== 'string') return false;
+        return isBinaryPSBT(Uint8Array.from(atob(parsed.data), c => c.charCodeAt(0)));
+      } catch {
+        return false;
+      }
+    }
+
+    // [E6] The sender's filename is shown only as a label, never used to save. Control and
+    // bidirectional-override characters are removed (they can make "invoice\u202Efdp.psbt"
+    // display as "invoicepsbt.pdf"), and it is cut to 60 characters.
+    function peerLabelSuffix(name) {
+      if (typeof name !== 'string') return '';
+      const label = name.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').trim().slice(0, 60);
+      return label ? ` (sender's name for it: “${label}”)` : '';
     }
 
     // Top-level file upload dispatcher.
@@ -12446,17 +12512,17 @@ function extractPayload(type, rawCbor) {
     let helloProcessing = false;   // Lock — prevents concurrent handleHelloMessage executions
     let sendCounter = 0;         // Monotonic counter — included in AAD to prevent replay
     let recvCounter = -1;        // Last accepted counter from peer; reject anything <= this
+    let dataMessageQueue = Promise.resolve();  // [E5] serializes incoming data messages
     
     // Animated QR sequence state
-    let urDecoder = null;
     let animatedSequence = [];
     let currentFrame = 0;
     let animationInterval = null;
     let isCapturingSequence = false;
 
-    // Manual UR sequence tracking (without full library)
-    let urFrames = new Map();
-    let urTotalFrames = 0;
+    // UR capture: KeylayUR's fountain decoder for the animation being scanned
+    let urDecoder = null;
+    let urTotalFrames = 0;       // pieces in that animation (the N in "seq-N")
     let urCurrentType = null;
     let lastScannedFrame = null;
 
@@ -13091,109 +13157,96 @@ function extractPayload(type, rawCbor) {
     // UR SEQUENCE PROCESSING
     // ============================================
 
+    // Animated UR capture. Every frame goes to KeylayUR's fountain decoder, including
+    // frames numbered above the piece count N. Encoders such as SeedSigner's keep
+    // counting past N with "mixed" frames (combinations of pieces) and never show
+    // 1..N again, so a reader that keeps only frames 1..N stalls for good after one
+    // missed frame; the fountain decoder rebuilds missed pieces from the mixed frames.
+    // When the message is complete it is re-encoded as pure parts 1..N with the same
+    // fragment length (the same frames the device showed) and relayed in that form,
+    // so the receiving side is unchanged.
     function processURSequence(urString) {
+      const match = urString.match(/^ur:([^\/]+)\/(\d+)-(\d+)\/(.+)$/i);
+      if (!match) {
+        return { success: true, data: urString, isComplete: true };   // single-part UR
+      }
+      if (lastScannedFrame === urString) return urCaptureProgress(urString);
+      lastScannedFrame = urString;
+
+      const type = match[1].toLowerCase();
+      const pieceCount = parseInt(match[3], 10);
+      if (!urDecoder || urCurrentType !== type || urTotalFrames !== pieceCount) {
+        startURCapture(type, pieceCount);        // first frame, or the camera moved to another code
+      }
       try {
-        if (DEBUG) console.log('🔍 Processing UR frame:', urString.substring(0, 50));
-        
-        if (lastScannedFrame === urString) {
-          if (DEBUG) console.log('⏭️ Duplicate frame detected, skipping...');
-          return { 
-            success: true, 
-            data: urString, 
-            isComplete: false, 
-            progress: urFrames.size > 0 ? Math.round((urFrames.size / urTotalFrames) * 100) : 0,
-            expectedPartCount: urTotalFrames
-          };
+        if (!urDecoder.receivePart(urString)) {
+          // Same type and piece count but a different message: start over with this frame.
+          startURCapture(type, pieceCount);
+          urDecoder.receivePart(urString);
         }
-        lastScannedFrame = urString;
-        
-        const match = urString.match(/^ur:([^\/]+)\/(\d+)-(\d+)\/(.+)$/i);
-        if (!match) {
-          return { success: true, data: urString, isComplete: true };
-        }
+      } catch (err) {
+        // A frame that fails its own checksum (a misread): skip it, keep the capture.
+        if (DEBUG) console.log('UR frame skipped:', err.message);
+        return urCaptureProgress(urString);
+      }
+      if (urDecoder.error) {
+        console.warn('UR capture failed, starting over:', urDecoder.error);
+        resetURCapture();
+        return urCaptureProgress(urString);
+      }
+      if (!urDecoder.isSuccess()) return urCaptureProgress(urString);
 
-        const type = match[1];
-        const currentFrame = parseInt(match[2]);
-        const totalFrames = parseInt(match[3]);
-
-        if (urCurrentType === null) {
-          urCurrentType = type;
-          urTotalFrames = totalFrames;
-          urFrames.clear();
-          if (DEBUG) console.log(`🆕 Starting new UR sequence: ${type}, ${totalFrames} frames`);
-        }
-
-        // [TB2] Mixed fountain parts carry a seqNum beyond the pure-part count M
-        // (seqNum > totalFrames). This manual tracker can only use the pure parts
-        // 1..M, so store nothing for a mixed part and exclude it from the count.
-        // Without this, urFrames.size could exceed urTotalFrames and the status
-        // line would show e.g. "UR: 7/7 frames — Need: 3", contradicting itself.
-        if (currentFrame < 1 || currentFrame > urTotalFrames) {
-          if (DEBUG) console.log(`↩︎ Ignoring non-pure UR part ${currentFrame}/${urTotalFrames} (mixed fountain frame)`);
-          return {
-            success: true,
-            data: urString,
-            isComplete: false,
-            progress: urFrames.size > 0 ? Math.round((urFrames.size / urTotalFrames) * 100) : 0,
-            expectedPartCount: urTotalFrames
-          };
-        }
-
-        if (urFrames.has(currentFrame)) {
-          if (DEBUG) console.log(`✅ Frame ${currentFrame} already captured`);
-          return { 
-            success: true, 
-            data: urString, 
-            isComplete: false, 
-            progress: Math.round((urFrames.size / urTotalFrames) * 100),
-            expectedPartCount: urTotalFrames
-          };
-        }
-
-        urFrames.set(currentFrame, urString);
-        if (DEBUG) console.log(`📥 Captured UR frame ${currentFrame}/${totalFrames}. Total frames: ${urFrames.size}`);
-        
-        const progress = Math.round((urFrames.size / urTotalFrames) * 100);
-        
-        const missingFrames = [];
-        for (let i = 1; i <= urTotalFrames; i++) {
-          if (!urFrames.has(i)) {
-            missingFrames.push(i);
-          }
-        }
-        
-        const isSequenceComplete = missingFrames.length === 0;
-        
-        if (isSequenceComplete) {
-          if (DEBUG) console.log(`🎉 UR sequence COMPLETE! All ${urTotalFrames} frames captured`);
-          let allFrames = [];
-          for (let i = 1; i <= urTotalFrames; i++) {
-            allFrames.push(urFrames.get(i));
-          }
-          
-          const combinedSequence = allFrames.join('\n');
-          urFrames.clear();
-          urCurrentType = null;
-          lastScannedFrame = null;
-          
-          return { success: true, data: combinedSequence, isComplete: true };
-        } else {
-          if (urFrames.size % 3 === 0 || urFrames.size === 1) {
-            if (DEBUG) console.log(`📊 UR Progress: ${urFrames.size}/${urTotalFrames} frames - missing: [${missingFrames.slice(0, 5).join(', ')}${missingFrames.length > 5 ? '...' : ''}]`);
-          }
-          
-          return { 
-            success: true, 
-            data: urString, 
-            isComplete: false, 
-            progress: progress,
-            expectedPartCount: urTotalFrames
-          };
-        }
-      } catch (error) {
-        console.warn('UR processing failed:', error);
+      try {
+        const parts = pureURParts(urDecoder.result.type, urDecoder.resultRawCBOR(), urDecoder.fountain.expectedFragmentLength);
+        resetURCapture();
+        return { success: true, data: parts.join('\n'), isComplete: true };
+      } catch (err) {
+        console.error('UR re-encode failed:', err);
+        resetURCapture();
         return { success: false, data: urString };
       }
+    }
+
+    function startURCapture(type, pieceCount) {
+      urDecoder = new KeylayUR.URDecoder();
+      urCurrentType = type;
+      urTotalFrames = pieceCount;
+    }
+
+    function resetURCapture() {
+      urDecoder = null;
+      urCurrentType = null;
+      urTotalFrames = 0;
+      lastScannedFrame = null;
+    }
+
+    // Pieces (1-based) the fountain decoder has recovered so far.
+    function urPiecesRecovered() {
+      return new Set(urDecoder ? urDecoder.fountain.receivedPartIndexes.map(i => i + 1) : []);
+    }
+
+    function urCaptureProgress(urString) {
+      return {
+        success: true,
+        data: urString,
+        isComplete: false,
+        progress: urDecoder ? Math.round(urDecoder.getProgress() * 100) : 0,
+        expectedPartCount: urTotalFrames,
+      };
+    }
+
+    // Re-encode a complete UR message as its pure parts 1..N, upper-case (QR
+    // alphanumeric mode, as devices show them), and check they decode back to it.
+    function pureURParts(type, cbor, fragmentLength) {
+      const enc = new KeylayUR.UREncoder(type, cbor, fragmentLength, 0);
+      const parts = [];
+      for (let i = 0; i < Math.max(1, enc.fragmentsLength); i++) parts.push(enc.nextPart().toUpperCase());
+      const check = new KeylayUR.URDecoder();
+      for (const part of parts) { if (check.isComplete()) break; check.receivePart(part); }
+      if (!check.isSuccess() || KeylayUR.bytesToHex(check.resultRawCBOR()) !== KeylayUR.bytesToHex(cbor)) {
+        throw new Error('re-encoded UR parts do not decode back to the captured message');
+      }
+      return parts;
     }
 
     // ============================================
@@ -13275,8 +13328,9 @@ function extractPayload(type, rawCbor) {
         const progress = result.progress || 0;
         const total = result.expectedPartCount || '?';
         
-        const missingStr = formatMissingFrames(urFrames, urTotalFrames, 1);
-        showScanStatus(`📱 UR: ${urFrames.size}/${total} frames - Need: ${missingStr}`, true, false);
+        const recovered = urPiecesRecovered();
+        const missingStr = formatMissingFrames(recovered, urTotalFrames, 1);
+        showScanStatus(`📱 UR: ${recovered.size}/${total} pieces - Need: ${missingStr} — keep the code in view`, true, false);
         return true;
       } else {
         if (DEBUG) console.log('❌ UR processing failed, treating as regular QR');
@@ -13311,10 +13365,7 @@ function extractPayload(type, rawCbor) {
     function resetAnimatedQRState() {
       isCapturingSequence = false;
       currentFrame = 0;
-      urFrames.clear();
-      urTotalFrames = 0;
-      urCurrentType = null;
-      lastScannedFrame = null;
+      resetURCapture();
       
       bbqrFrames.clear();
       bbqrTotalFrames = 0;
@@ -13932,20 +13983,23 @@ function extractPayload(type, rawCbor) {
       }
     }
 
-    // Decrypt and dispatch a data message. Called directly from handleWebSocketMessage
-    // once ACTIVE, or by handleHelloMessage when flushing the buffer.
-    async function processDataMessage(msg) {
-      // Stop any running animation timer and remove stale img before rendering new content.
-      // Don't call stopAnimation() here — that hides the UI, which we're about to repopulate.
-      if (animationInterval) {
-        clearInterval(animationInterval);
-        animationInterval = null;
-      }
-      const staleImg = document.getElementById('qrDisplayImg');
-      if (staleImg) staleImg.remove();
+    // [E5] Data messages are handled one at a time, in arrival order. Before this, two
+    // handlers could both pass the counter check while each waited on decrypt, so a
+    // replayed copy was accepted twice, and a slower, older message could move
+    // recvCounter backward and re-admit replays of everything after it.
+    // Called from handleWebSocketMessage once ACTIVE, and by handleHelloMessage when
+    // flushing the pre-handshake buffer.
+    function processDataMessage(msg) {
+      const run = dataMessageQueue.then(() => processDataMessageNow(msg));
+      dataMessageQueue = run.catch(() => {});   // one failure must not stall later messages
+      return run;
+    }
 
-      // Reject replayed messages — counter must be strictly greater than last accepted
-      if (typeof msg.counter !== 'number' || msg.counter <= recvCounter) {
+    // Decrypt and dispatch one data message. Only processDataMessage calls this.
+    async function processDataMessageNow(msg) {
+      // Reject replays before changing anything on screen: the counter must be strictly
+      // greater than the last one accepted.
+      if (typeof msg.counter !== 'number' || !Number.isSafeInteger(msg.counter) || msg.counter <= recvCounter) {
         console.warn(`Replay detected or missing counter (got ${msg.counter}, expected > ${recvCounter})`);
         return;
       }
@@ -13954,14 +14008,30 @@ function extractPayload(type, rawCbor) {
       try {
         const aad = buildAAD('data', channelHash, msg.format, msg.counter);
         text = await decrypt(msg.payload, sessionKey, aad);
-        recvCounter = msg.counter;
-        bumpIdleTimer();
         if (DEBUG) console.log('🔓 Decrypted payload successfully');
       } catch (error) {
         console.error('Decryption failed:', error);
         showScanStatus('❌ Failed to decrypt. Wrong channel code?', false, false);
         return;
       }
+      recvCounter = msg.counter;   // advance only after the message authenticated
+      bumpIdleTimer();
+
+      // [E6] Keylay sends only PSBT files as binary. Refuse anything else before it is
+      // stored, shown, or offered for saving.
+      if (msg.format === 'binary' && !receivedBinaryIsPSBT(text)) {
+        showScanStatus('❌ Refused a received file: Keylay relays only PSBT files, and this is not one.', false, false);
+        return;
+      }
+
+      // Stop any running animation timer and remove stale img before rendering new content.
+      // Don't call stopAnimation() here — that hides the UI, which we're about to repopulate.
+      if (animationInterval) {
+        clearInterval(animationInterval);
+        animationInterval = null;
+      }
+      const staleImg = document.getElementById('qrDisplayImg');
+      if (staleImg) staleImg.remove();
 
       // Store for download functionality
       lastReceivedData = text;
@@ -14003,9 +14073,9 @@ function extractPayload(type, rawCbor) {
               console.warn('BBQR integrity check error (receiver):', e);
             }
             showBBQRAnimation(frames);
-            showScanStatus(`📁 ${parsed.filename} received — showing ${frames.length}-frame BBQR`, true, false);
+            showScanStatus(`📁 PSBT received${peerLabelSuffix(parsed.filename)} — showing ${frames.length}-frame BBQR`, true, false);
           } else {
-            if (qrText) qrText.textContent = `📁 Received binary file: ${parsed.filename} (~${sizeKB} KB)`;
+            if (qrText) qrText.textContent = `📁 Received PSBT${peerLabelSuffix(parsed.filename)} (~${sizeKB} KB)`;
           }
         } catch (e) {
           if (qrText) qrText.textContent = `📁 Binary file received (error: ${e.message})`;
@@ -14254,24 +14324,13 @@ function extractPayload(type, rawCbor) {
           if (bbqrFrames.size > 0 && bbqrFrames.size < bbqrTotalFrames) {
             const missingStr = formatMissingFrames(bbqrFrames, bbqrTotalFrames);
             showScanStatus(`⏰ Timeout — got ${bbqrFrames.size}/${bbqrTotalFrames} BBQR frames. Missing: ${missingStr}. Try again.`, false, true);
-          } else if (urFrames.size > 0 && urFrames.size < urTotalFrames) {
-            if (urFrames.size > urTotalFrames * 0.5) {
-              let allFrames = [];
-              for (let i = 1; i <= urTotalFrames; i++) {
-                if (urFrames.has(i)) {
-                  allFrames.push(urFrames.get(i));
-                }
-              }
-              if (allFrames.length > 0) {
-                const partialSequence = allFrames.join('\n');
-                sendEncrypted(partialSequence, 'ur_partial').catch(err => {
-                  console.error('Failed to send partial UR sequence:', err);
-                });
-                showScanStatus(`⚠️ Partial sequence sent (${urFrames.size}/${urTotalFrames})`, true, false);
-              }
-            } else {
-              showScanStatus(`⚠️ Timeout - insufficient frames (${urFrames.size}/${urTotalFrames})`, false, true);
-            }
+          } else if (urDecoder) {
+            // An incomplete UR animation can never be decoded by a signing device, so
+            // nothing is relayed; say what was missing, as for BBQr.
+            const recovered = urPiecesRecovered();
+            const missingStr = formatMissingFrames(recovered, urTotalFrames, 1);
+            showScanStatus(`⏰ Timeout — got ${recovered.size}/${urTotalFrames} UR pieces. Missing: ${missingStr}. Try again.`, false, true);
+            resetURCapture();
           } else {
             showScanStatus(`⏰ Scan timeout`, false, true);
           }
@@ -14544,7 +14603,7 @@ function extractPayload(type, rawCbor) {
     });
   </script>
   <div style="margin-top: 4em; font-size: 11px; color: #aaa; text-align: center; padding-bottom: 2em;">
-    v0.9.2 · <a href="https://github.com/keylaybtc" style="color: #aaa;">GitHub</a> · <a href="https://keylay.org" style="color: #aaa;">keylay.org</a>
+    v0.9.3 · <a href="https://github.com/keylaybtc" style="color: #aaa;">GitHub</a> · <a href="https://keylay.org" style="color: #aaa;">keylay.org</a>
     <br>No full IPs logged. <a href="https://keylay.org/security.html" style="color: #aaa;">Security model</a>
     <br>Alpha software. <a href="https://github.com/keylaybtc/keylay#disclaimer" style="color: #aaa;">Use at your own risk</a>
   </div>

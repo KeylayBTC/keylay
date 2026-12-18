@@ -104,7 +104,7 @@ python3 -m http.server 8081   # static server for index.html
 
 The connection status indicator always shows which relay you are connected to: green "Local Server" for your own relay, "Cloud Relay" for the hosted one, and the amber warning state when a local relay was expected but unreachable. To point at a different relay, edit `WS_LOCAL_URL` / `WS_CLOUD_URL` in `index.html` and add the new origin to the `connect-src` entry in the `Content-Security-Policy` meta tag.
 
-> **Known issue (self-hosting).** The page's Content-Security-Policy (CSP — the browser rule list in `index.html` that controls which servers the page may connect to) currently allows only the hosted relay: `connect-src 'self' wss://app.keylay.org`. That blocks `ws://localhost:8080`, so a local relay is refused and the app falls back to the cloud relay — you will see this in the status indicator ("Cloud Relay" or the amber warning, not green "Local Server"). A fix is planned. **Workaround:** add your relay's origin (for example `ws://localhost:8080`) to `connect-src` in the CSP meta tag.
+> **Self-hosting and the page's security policy.** The page's Content-Security-Policy (CSP — the browser rule list in `index.html` that controls which servers the page may connect to) allows the hosted relay and, since v0.9.3, a local relay at `ws://localhost:8080`: `connect-src 'self' ws://localhost:8080 wss://app.keylay.org`. Before v0.9.3 the local relay was blocked and the app silently fell back to the cloud relay. A relay at any other address must be added to `connect-src`. The status indicator shows which relay you reached: green "Local Server", "Cloud Relay", or the amber warning.
 
 See `DEPLOYMENT.md` for a complete production setup guide including SSL and process management.
 
@@ -132,7 +132,8 @@ A summary of [PLANNED_FEATURES.md](PLANNED_FEATURES.md), which has the reasoning
 
 Near-term:
 
-- [ ] Client security fixes from the October 2026 external report (E5–E9 — see the security page) and the self-hosting CSP fix (see [Full self-hosting](#choosing-how-to-run-keylay))
+- [ ] Set up a shared wallet without hand-editing — read each cosigner's key export in whatever form their device or wallet produces, build the wallet file coordinators and signing devices import, and keep "send my key" and "send the finished wallet" as separate steps ([#7](https://github.com/KeylayBTC/keylay/issues/7))
+- [ ] The findings still open from the October 2026 external report (E4, E8, and part of E9 — see the security page)
 - [ ] Comparison-code pairing — a short code both people compare to confirm they reached each other (challenge/response pairing), checked out-of-band before any transfer
 - [ ] More wallet guides — step-by-step setup and signing flows for major wallet and coordinator combinations (Sparrow + Coldcard Q guide available)
 - [ ] Connection quality indicator and receiver count display

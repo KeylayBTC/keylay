@@ -179,33 +179,45 @@ function cborEncodePart(seqNum, seqLen, msgLen, checksum, fragment) {
     cborBytes(fragment),
   ]);
 }
-// Minimal CBOR reader. Returns {value, next}. Handles uint, bytes, text, array; tags -> {tag}.
-function cborRead(bytes, pos) {
+// Minimal CBOR reader. Returns {value, next}. Handles uint, bytes, text, array, map,
+// tags -> {tag, val}, and simple values. [E7] Bounded against crafted input: every
+// declared length and item count is checked against the bytes actually present before
+// anything is read or allocated, nesting is capped, and indefinite or 64-bit lengths
+// are refused, so a hostile QR code or pasted text fails fast instead of hanging.
+const CBOR_MAX_DEPTH = 32;
+function cborRead(bytes, pos, depth = 0) {
+  if (depth > CBOR_MAX_DEPTH) throw new Error('cbor: nested too deeply');
+  if (pos >= bytes.length) throw new Error('cbor: truncated');
   const ib = bytes[pos];
   const major = ib >> 5;
   const info = ib & 0x1f;
   let p = pos + 1;
+  const need = (n) => { if (p + n > bytes.length) throw new Error('cbor: truncated'); };
   let len;
   if (info < 24) len = info;
-  else if (info === 24) { len = bytes[p]; p += 1; }
-  else if (info === 25) { len = (bytes[p] << 8) | bytes[p+1]; p += 2; }
-  else if (info === 26) { len = ((bytes[p]<<24)|(bytes[p+1]<<16)|(bytes[p+2]<<8)|bytes[p+3]) >>> 0; p += 4; }
+  else if (info === 24) { need(1); len = bytes[p]; p += 1; }
+  else if (info === 25) { need(2); len = (bytes[p] << 8) | bytes[p+1]; p += 2; }
+  else if (info === 26) { need(4); len = ((bytes[p]<<24)|(bytes[p+1]<<16)|(bytes[p+2]<<8)|bytes[p+3]) >>> 0; p += 4; }
+  else if (major === 7 && info >= 20 && info <= 23) len = info;
   else throw new Error('cbor: unsupported length encoding ' + info);
+  const remaining = bytes.length - p;
   if (major === 0) return { value: len, next: p };
-  if (major === 2) { const v = bytes.slice(p, p + len); return { value: v, next: p + len }; }
-  if (major === 3) { const v = new TextDecoder().decode(bytes.slice(p, p + len)); return { value: v, next: p + len, isText: true }; }
+  if (major === 2) { if (len > remaining) throw new Error('cbor: truncated'); const v = bytes.slice(p, p + len); return { value: v, next: p + len }; }
+  if (major === 3) { if (len > remaining) throw new Error('cbor: truncated'); const v = new TextDecoder().decode(bytes.slice(p, p + len)); return { value: v, next: p + len, isText: true }; }
   if (major === 4) {
+    if (len > remaining) throw new Error('cbor: truncated');        // every item takes at least one byte
     const arr = [];
-    for (let i = 0; i < len; i++) { const r = cborRead(bytes, p); arr.push(r.value); p = r.next; }
+    for (let i = 0; i < len; i++) { const r = cborRead(bytes, p, depth + 1); arr.push(r.value); p = r.next; }
     return { value: arr, next: p, isArray: true };
   }
   if (major === 5) { // map -> Map
+    if (len * 2 > remaining) throw new Error('cbor: truncated');    // every entry takes at least two bytes
     const m = new Map();
-    for (let i = 0; i < len; i++) { const k = cborRead(bytes, p); const v = cborRead(bytes, k.next); m.set(k.value, v.value); p = v.next; }
+    for (let i = 0; i < len; i++) { const k = cborRead(bytes, p, depth + 1); const v = cborRead(bytes, k.next, depth + 1); m.set(k.value, v.value); p = v.next; }
     return { value: m, next: p, isMap: true };
   }
   if (major === 6) { // tag -> { tag, val } (content decoded)
-    const inner = cborRead(bytes, p);
+    const inner = cborRead(bytes, p, depth + 1);
     return { value: { tag: len, val: inner.value }, next: inner.next, isTag: true };
   }
   if (major === 7) { // simple: 20=false 21=true 22=null 23=undefined
@@ -217,11 +229,24 @@ function cborRead(bytes, pos) {
   }
   throw new Error('cbor: unsupported major type ' + major);
 }
+// [E7] Limits on a multi-part UR. Real animations are far smaller: a 100 KB PSBT at
+// 100-byte fragments is 1,000 parts. The relay itself carries at most 256 KB.
+const UR_MAX_MESSAGE_BYTES = 1000000;
+const UR_MAX_PARTS = 1000;
 function cborDecodePart(bytes) {
   const r = cborRead(bytes, 0);
+  if (r.next !== bytes.length) throw new Error('cbor: trailing bytes after part');
   if (!r.isArray || r.value.length !== 5) throw new Error('cbor: not a 5-element part array');
   const [seqNum, seqLen, msgLen, checksum, fragment] = r.value;
   if (!(fragment instanceof Uint8Array)) throw new Error('cbor: fragment not bytes');
+  for (const v of [seqNum, seqLen, msgLen, checksum]) {
+    if (typeof v !== 'number' || !Number.isInteger(v)) throw new Error('ur: part header is not four integers');
+  }
+  if (seqNum < 1) throw new Error('ur: bad sequence number');
+  if (msgLen < 1 || msgLen > UR_MAX_MESSAGE_BYTES) throw new Error('ur: message length out of range');
+  if (fragment.length < 1) throw new Error('ur: empty fragment');
+  if (seqLen < 1 || seqLen > UR_MAX_PARTS) throw new Error('ur: too many parts');
+  if (seqLen !== Math.ceil(msgLen / fragment.length)) throw new Error('ur: part count does not match message and fragment lengths');
   return { seqNum, seqLen, msgLen, checksum, fragment };
 }
 
@@ -311,6 +336,7 @@ function xorInto(a, b) {
 }
 
 // ---------- Fountain decoder (port of bc-ur FountainDecoder) ----------
+const FOUNTAIN_MAX_MIXED_DEGREE = 64;
 class FountainDecoder {
   constructor() {
     this.result = undefined; this.error = undefined;
@@ -353,7 +379,8 @@ class FountainDecoder {
     if (this.receivedPartIndexes.includes(fragmentIndex)) return;
     this.simpleParts.push({ key: part.indexes, value: part });
     this.receivedPartIndexes.push(fragmentIndex);
-    if (arraysEqualUnordered(this.receivedPartIndexes, this.expectedPartIndexes)) {
+    // received indexes are unique and all within 0..seqLen-1, so equal counts mean complete
+    if (this.receivedPartIndexes.length === this.expectedPartIndexes.length) {
       const sorted = this.simpleParts.map(p => p.value).sort((a, b) => a.indexes[0] - b.indexes[0]);
       const message = concatBytes(sorted.map(p => p.fragment)).slice(0, this.expectedMessageLength);
       if (crc32(message) === this.expectedChecksum) this.result = message;
@@ -363,12 +390,22 @@ class FountainDecoder {
     }
   }
   processMixedPart(part) {
+    // [E7] Bound the work a crafted animation can cause: ignore mixed parts that combine
+    // more than FOUNTAIN_MAX_MIXED_DEGREE pieces (only possible above that many pieces;
+    // low-degree parts still complete the message), and keep at most a bounded number
+    // of unresolved mixed parts, dropping the oldest.
+    if (part.indexes.length > FOUNTAIN_MAX_MIXED_DEGREE) return;
     if (this.mixedParts.some(({ key }) => arraysEqualUnordered(key, part.indexes))) return;
     let p2 = part;
     for (const { value: p } of this.simpleParts) p2 = this.reducePartByPart(p2, p);
     for (const { value: p } of this.mixedParts) p2 = this.reducePartByPart(p2, p);
     if (p2.indexes.length === 1) this.queuedParts.push(p2);
-    else { this.reduceMixedBy(p2); this.mixedParts.push({ key: p2.indexes, value: p2 }); }
+    else {
+      this.reduceMixedBy(p2);
+      this.mixedParts.push({ key: p2.indexes, value: p2 });
+      const cap = 2 * this.expectedPartIndexes.length + 64;
+      if (this.mixedParts.length > cap) this.mixedParts.splice(0, this.mixedParts.length - cap);
+    }
   }
   processQueuedItem() {
     const part = this.queuedParts.shift();

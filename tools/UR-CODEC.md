@@ -11,6 +11,16 @@ the `index.html` release hash rather than by `verify-vendored.mjs`.
   `wsh(sortedmulti(...))#checksum` descriptor Sparrow imports (xpubs via base58check,
   key-origin `[fp/path]`, BIP-380 checksum).
 - Encode: any payload (PSBT) to an animated UR fountain sequence ("Show as UR").
+- Camera capture: the app's scanner feeds every frame of an animated UR to `URDecoder`,
+  fountain ("mixed") frames included, so a missed frame is rebuilt from later ones. The
+  finished message is re-encoded as pure parts 1..N (same fragment length) for the relay.
+  Tested by `tests/ur-capture.spec.js`.
+- Bounded against crafted input (external finding E7): every declared CBOR length and
+  item count is checked against the bytes present, nesting is capped at 32, indefinite and
+  64-bit lengths are refused, a fountain part must have no trailing bytes and a part count
+  consistent with its message and fragment lengths (at most 1,000 parts, 1 MB), mixed parts
+  combining more than 64 pieces are ignored, and unresolved mixed parts are capped.
+  Tested by `ur-bounds-test.mjs`.
 - Not yet: `crypto-hdkey`, `crypto-seed` (fall back to raw UR text).
 
 ## Files
@@ -20,7 +30,10 @@ the `index.html` release hash rather than by `verify-vendored.mjs`.
   bytewords/CBOR) and known-good descriptor vectors: SHA-256/CRC-32 vs reference, bytewords
   byte-identical, `chooseFragments` exact over 700+ cases, bc-ur↔native decode with frame
   drops, byte-identical part strings, crypto-output/account → exact descriptor strings, and a
-  BIP-380 checksum vector (`raw(deadbeef)#89f8spxm`). 77 assertions.
+  BIP-380 checksum vector (`raw(deadbeef)#89f8spxm`). 81 assertions.
+- `verify-ur-sync.mjs` — confirms the inlined `window.KeylayUR` block in `index.html` is the
+  same code as `ur-native.mjs` (everything above the `export`), so the oracle test validates
+  what actually ships.
 
 Descriptor strings were cross-checked against `embit` (the descriptor library used by
 SeedSigner/Specter): `python3 -c "from embit.descriptor import Descriptor; Descriptor.from_string(d)"`.
@@ -30,7 +43,9 @@ SeedSigner/Specter): `python3 -c "from embit.descriptor import Descriptor; Descr
 cd tools
 npm init -y                       # once, if no package.json
 npm i -D @ngraveio/bc-ur cbor-sync @keystonehq/bc-ur-registry
-node ur-oracle-test.mjs           # expect: ALL PASS  pass=77 fail=0
+node ur-oracle-test.mjs           # expect: ALL PASS  pass=81 fail=0
+node verify-ur-sync.mjs           # expect: PASS
+node ur-bounds-test.mjs           # expect: 23 passed, 0 failed
 ```
 
 ## Why native (not the bc-ur bundle)

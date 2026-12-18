@@ -6,6 +6,43 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
+## [0.9.3] — 2026-12-17
+
+Client fixes, the three open client findings from the October 2026 external report
+(E5, E6, E7), and contributed tooling. No protocol change: 0.9.x clients interoperate.
+
+### Security (client)
+
+- **E5 — replay-counter race.** Incoming data messages are now handled one at a time.
+  Before, two copies of a message arriving while the first was still being decrypted
+  could both be accepted, and an older message could move the receive counter backward
+  and re-admit replays. A rejected message no longer changes what is on screen.
+- **E6 — received file names.** A received binary file is accepted only if it is a PSBT;
+  anything else is refused before it is shown or offered for saving. A PSBT is saved
+  under a name Keylay chooses (`keylay-psbt-<time>.psbt`), never the sender's. The
+  sender's name is shown only as a label, with control and right-to-left override
+  characters removed.
+- **E7 — bounded UR/CBOR decoding.** The QR decoder checks every declared length and item
+  count against the data present, caps nesting, refuses indefinite and 64-bit lengths,
+  rejects malformed or oversized animated-QR parts (more than 1,000 parts or 1 MB), and
+  bounds the work crafted fountain parts can cause. Crafted inputs that took 12 seconds
+  or hung the tab now fail in milliseconds (`tools/ur-bounds-test.mjs`).
+
+### Fixed
+
+- **Animated QR codes from SeedSigner** (and other devices that keep sending "fountain"
+  frames after the first pass) now read reliably. The scanner used to keep only the first
+  N frames, so missing one at the start stalled the capture for good.
+- **Self-hosting uses the local relay.** The page's security policy blocked
+  `ws://localhost:8080`, so a self-hosted setup silently fell back to the hosted relay
+  (#4, contributed by SonicWizard).
+
+### Development
+
+- Continuous integration on GitHub Actions: vendored-library, codec-sync, crypto, and
+  codec checks plus the browser suite in Chromium, Firefox, and WebKit (#6, contributed by
+  SonicWizard). `npm test` works again (#5, contributed by SonicWizard).
+
 ## [0.9.2] — 2026-11-27
 
 Client and relay fixes. No protocol change: 0.9.0, 0.9.1 and 0.9.2 clients interoperate.
