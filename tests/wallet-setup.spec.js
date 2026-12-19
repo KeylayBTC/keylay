@@ -1,0 +1,350 @@
+/**
+ * wallet-setup.spec.js — "Set up a shared wallet" (issue #7), end to end
+ *
+ * Two browser contexts join one session. A is the first to join (the sender) and plays
+ * a cosigner; B plays the builder. Keys come from the real and modeled exports in
+ * tests/fixtures/wallet-setup/. TEST KEYS ONLY: never fund a wallet built from them.
+ *
+ * Expected values come from outside the page where possible: the descriptor from the
+ * MSP assembly vector (msp-assembly-2of3.json), with its one-line multipath form's
+ * checksum computed by an independent Python transcription of the BIP-380 reference
+ * code; the Coldcard file from the Coldcard format written out here. The module's
+ * plain-language messages are compared with tools/wallet-setup.mjs run in Node, to
+ * check the page shows them unchanged.
+ */
+
+const { test, expect } = require('@playwright/test');
+const fs = require('fs');
+const path = require('path');
+const { pathToFileURL } = require('url');
+
+const HANDSHAKE_TIMEOUT = 10000;
+const FIX = path.join(__dirname, 'fixtures', 'wallet-setup');
+const fixture = name => fs.readFileSync(path.join(FIX, name), 'utf8');
+
+const vector = JSON.parse(fixture('msp-assembly-2of3.json'));
+const [ALICE, BOB, CAROL] = vector.inputs.key_contributions.map(k => k.key);
+const abandon = JSON.parse(fixture('abandon-about-keys.json'));
+
+// The 2-of-3 from the MSP vector in the one-line multipath form (/<0;1>/*). Checksum
+// from an independent Python transcription of the BIP-380 reference implementation,
+// which also reproduces the vector's own template checksum (#jy43mxww).
+const EXPECTED_DESCRIPTOR = vector.expect.descriptor_template.split('#')[0].replace(/\/\*\*/g, '/<0;1>/*') + '#dyk6a86r';
+
+let walletModule;
+test.beforeAll(async () => {
+  walletModule = await import(pathToFileURL(path.join(__dirname, '..', 'tools', 'wallet-setup.mjs')).href);
+});
+
+async function join(page, code) {
+  if (page.url() === 'about:blank') await page.goto('/');
+  await page.fill('#codeInput', code);
+  await page.click('#joinChannelBtn');
+  await expect(page.locator('#mainApp')).toBeVisible({ timeout: 5000 });
+}
+const handshakeDone = page => expect.poll(() => page.evaluate(() => handshakeState), { timeout: HANDSHAKE_TIMEOUT }).toBe('ACTIVE');
+
+async function twoPeers(browser, code) {
+  const ctxA = await browser.newContext({ acceptDownloads: true });
+  const ctxB = await browser.newContext({ acceptDownloads: true });
+  const a = await ctxA.newPage();
+  const b = await ctxB.newPage();
+  await join(a, code);
+  await expect(a.locator('#roleStatus')).toHaveText('You are the Sender');
+  await join(b, code);
+  await handshakeDone(a);
+  await handshakeDone(b);
+  return { a, b, close: async () => { await ctxA.close(); await ctxB.close(); } };
+}
+
+async function openPanel(page) {
+  if (!(await page.locator('#walletSetup').evaluate(d => d.open))) await page.click('#walletSetup > summary');
+}
+
+async function readKey(page, text) {
+  await openPanel(page);
+  await page.fill('#walletInput', text);
+  await page.click('#walletReadBtn');
+}
+
+async function keepKey(page, text, label) {
+  await readKey(page, text);
+  if (label) await page.fill('#walletKeyLabel', label);
+  await page.click('#walletKeepBtn');
+  await expect(page.locator('#walletKeyStatus')).toContainText('Kept in this tab');
+}
+
+async function sendKey(page, text, label) {
+  await readKey(page, text);
+  if (label) await page.fill('#walletKeyLabel', label);
+  await page.click('#walletSendKeyBtn');
+  await expect(page.locator('#walletKeyStatus')).toContainText('Sent your key');
+}
+
+const listItems = page => page.locator('#walletKeyList .wallet-key');
+
+async function claimSender(page) {
+  await page.click('#claimSenderBtn');
+  await expect(page.locator('#roleStatus')).toHaveText('You are the Sender');
+}
+
+async function downloadText(page, selector) {
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click(selector)]);
+  return { name: download.suggestedFilename(), text: fs.readFileSync(await download.path(), 'utf8') };
+}
+
+test.describe('Set up a shared wallet', () => {
+  test('a cosigner sends a key from a real export and it reaches the builder', async ({ browser }) => {
+    const { a, b, close } = await twoPeers(browser, 'playwright-wallet-send-key');
+    await readKey(a, fixture('nunchuk-export-xpub-multisig.txt'));
+    await expect(a.locator('#walletKeyCard')).toContainText('Device e71df599 · multisig account 0');
+    await expect(a.locator('#walletKeyCard')).toContainText("m/48'/0'/0'/2'");
+    await a.fill('#walletKeyLabel', 'Alice');
+    await a.click('#walletSendKeyBtn');
+    await expect(a.locator('#walletKeyStatus')).toContainText('Sent your key');
+
+    await expect(b.locator('#walletSetup')).toHaveJSProperty('open', true);
+    await expect(listItems(b)).toHaveCount(1);
+    await expect(listItems(b)).toContainText('Device e71df599');
+    await expect(listItems(b)).toContainText('received from your cosigner');
+    await expect(listItems(b)).toContainText('“Alice”');
+    // Taken as a key, not shown as generic received text.
+    expect(await b.evaluate(() => lastReceivedData)).toBeNull();
+    await close();
+  });
+
+  test('the builder builds the 2-of-3 the MSP vector expects and sends it to the cosigner', async ({ browser }) => {
+    const { a, b, close } = await twoPeers(browser, 'playwright-wallet-build');
+    await sendKey(a, ALICE, 'Alice');
+    await expect(listItems(b)).toHaveCount(1);
+
+    await keepKey(b, BOB, 'Bob (me)');
+    await keepKey(b, CAROL, 'Carol');
+    await expect(listItems(b)).toHaveCount(3);
+    await expect(b.locator('#walletThreshold')).toHaveValue('2');
+    await b.click('#walletBuildBtn');
+
+    await expect(b.locator('#walletBuilt')).toContainText('Keylay 2of3 · 2 of 3 · mainnet');
+    await expect(b.locator('#walletBuiltDescriptor')).toHaveValue(EXPECTED_DESCRIPTOR);
+    expect(await b.evaluate(() => walletState.built.templateDescriptor)).toBe(vector.expect.descriptor_template);
+    await expect(b.locator('#walletBuilt')).toContainText('Compare the whole first receive address');
+    // The two-line receive/change pair is never offered.
+    await expect(b.locator('#walletBuilt')).not.toContainText('/0/*');
+
+    const desc = await downloadText(b, '#walletBuiltDownloadDescriptor');
+    expect(desc.text).toBe(EXPECTED_DESCRIPTOR + '\n');
+    const cc = await downloadText(b, '#walletBuiltDownloadColdcard');
+    const sorted = vector.intermediate.key_expressions_sorted.map(k => k.match(/^\[([0-9a-f]{8})\/[^\]]+\](\w+)$/));
+    expect(cc.text).toBe([
+      '# Multisig setup file created by Keylay (keylay.org)', '#',
+      'Name: Keylay 2of3', 'Policy: 2 of 3', "Derivation: m/48'/0'/0'/2'", 'Format: P2WSH', '',
+      ...sorted.map(m => `${m[1].toUpperCase()}: ${m[2]}`),
+    ].join('\n') + '\n');
+
+    // Only the sender can send: the builder claims the role, then sends the wallet.
+    await expect(b.locator('#walletSendWalletBtn')).toBeHidden();
+    await expect(b.locator('#walletBuilt .wallet-send-hint')).toContainText('Claim Sender Role');
+    await claimSender(b);
+    await b.click('#walletSendWalletBtn');
+    await expect(b.locator('#walletBuiltStatus')).toContainText('Sent the finished wallet');
+
+    await expect(a.locator('#walletReceived')).toBeVisible();
+    await expect(a.locator('#walletReceivedDescriptor')).toHaveValue(EXPECTED_DESCRIPTOR);
+    for (const fp of ['397a4a50', '70ecd03a', 'c8e3b3d3']) await expect(a.locator('#walletReceived')).toContainText(fp);
+    await expect(a.locator('#walletReceived')).toContainText('Check that your fingerprint is in it on your own device.');
+    await expect(a.locator('#walletReceived')).toContainText('is in this wallet');
+    await expect(a.locator('#walletOwnKeyMissing')).toHaveCount(0);
+    const received = await downloadText(a, '#walletReceivedDownloadColdcard');
+    expect(received.text).toBe(cc.text);
+    await close();
+  });
+
+  test('an export with several keys forces a pick before anything is sent', async ({ browser }) => {
+    const { a, b, close } = await twoPeers(browser, 'playwright-wallet-pick');
+    await readKey(a, vector.expect.descriptor_template);
+    await expect(a.locator('#walletPickCard')).toContainText('This export holds 3 keys. Which one is yours?');
+    await expect(a.locator('#walletSendKeyBtn')).toHaveCount(0);
+    await a.locator('#walletPickCard button', { hasText: 'Device c8e3b3d3' }).click();
+    await a.click('#walletSendKeyBtn');
+
+    await expect(listItems(b)).toHaveCount(1);
+    await expect(listItems(b)).toContainText('c8e3b3d3');
+    await expect(listItems(b)).not.toContainText('397a4a50');
+    await close();
+  });
+
+  test('a bare xpub forces the fingerprint step and is marked entered by hand', async ({ browser }) => {
+    const { a, b, close } = await twoPeers(browser, 'playwright-wallet-bare-xpub');
+    const bare = abandon.keys["m/48'/0'/0'/2'"];
+    await readKey(a, bare);
+    await expect(a.locator('#walletCompleteCard')).toContainText(walletModule.readKeyExport(bare).message);
+    await expect(a.locator('#walletCompleteCard')).toContainText('Export…');
+    await expect(a.locator('#walletSendKeyBtn')).toHaveCount(0);
+
+    await a.fill('#walletFingerprintInput', 'xyz');
+    await a.click('#walletUseKeyBtn');
+    await expect(a.locator('#walletCompleteError')).toContainText('8-character master fingerprint');
+
+    await a.fill('#walletFingerprintInput', '73C5DA0A');
+    await a.click('#walletUseKeyBtn');
+    await expect(a.locator('#walletKeyCard')).toContainText('entered by hand');
+    await expect(a.locator('#walletKeyCard')).toContainText("Fingerprint 73c5da0a · path m/48'/0'/0'/2'");
+    await a.click('#walletSendKeyBtn');
+
+    await expect(listItems(b)).toHaveCount(1);
+    await expect(listItems(b)).toContainText('73c5da0a');
+    await expect(listItems(b)).toContainText('entered by hand');
+    await close();
+  });
+
+  test('a single-signature key is refused with the module message', async ({ browser }) => {
+    const { a, close } = await twoPeers(browser, 'playwright-wallet-single-sig');
+    const single = `[73c5da0a/84'/0'/0']${abandon.keys["m/84'/0'/0'"]}`;
+    await readKey(a, single);
+    const expected = walletModule.readKeyExport(single).message;
+    expect(expected).toContain('single-signature');
+    await expect(a.locator('#walletNoneMessage')).toHaveText(expected);
+    await expect(a.locator('#walletSendKeyBtn')).toHaveCount(0);
+    await expect(a.locator('#walletKeepBtn')).toHaveCount(0);
+    await close();
+  });
+
+  test('leaving and rejoining keeps the list and the built wallet', async ({ browser }) => {
+    const code = 'playwright-wallet-rejoin';
+    const { a, b, close } = await twoPeers(browser, code);
+    await sendKey(a, ALICE);
+    await keepKey(b, BOB);
+    await expect(listItems(b)).toHaveCount(2);
+    await b.click('#walletBuildBtn');
+    await expect(b.locator('#walletBuilt')).toContainText('2 of 2');
+
+    await b.click('#leaveChannelBtn');
+    await expect(b.locator('#channelSetup')).toBeVisible();
+    await join(b, code);
+    await handshakeDone(b);
+
+    await expect(listItems(b)).toHaveCount(2);
+    await expect(b.locator('#walletBuilt')).toContainText('2 of 2');
+    await close();
+  });
+
+  test('JSON sent with the generic relay is shown as text, not taken as a key', async ({ browser }) => {
+    const { a, b, close } = await twoPeers(browser, 'playwright-wallet-generic-json');
+    await sendKey(a, ALICE);
+    await expect(listItems(b)).toHaveCount(1);
+
+    // The relay allows a burst of 5 messages, then 1 a second; pace the sends.
+    await a.waitForTimeout(1500);
+    // A real Coldcard export sent with Upload File is relayed as is, never added as a key.
+    const ccxp = fixture('coldcard-ccxp-export-modeled.json').trim();
+    await a.setInputFiles('#fileUploadInput', { name: 'ccxp-73C5DA0A.json', mimeType: 'application/json', buffer: Buffer.from(ccxp) });
+    await expect.poll(() => b.evaluate(() => lastReceivedData)).toBe(ccxp);
+    await expect(listItems(b)).toHaveCount(1);
+
+    // A message that claims to be a key but has an extra field fails the exact match.
+    const nearMiss = JSON.stringify({ keylay: 'key', v: 1, key: BOB, extra: 'x' });
+    await a.waitForTimeout(1500);
+    await a.setInputFiles('#fileUploadInput', { name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from(nearMiss) });
+    await expect.poll(() => b.evaluate(() => lastReceivedData)).toBe(nearMiss);
+    await expect(b.locator('#scanStatus')).toContainText("failed Keylay's checks");
+    await expect(listItems(b)).toHaveCount(1);
+    await close();
+  });
+
+  test('a hostile label is shown as text, cleaned and shortened', async ({ browser }) => {
+    const { a, b, close } = await twoPeers(browser, 'playwright-wallet-hostile-label');
+    const hostile = '<img src=x onerror=window.__pwned=1>\u202Egpj.exe' + 'x'.repeat(100);
+    await a.evaluate((m) => sendEncrypted(m, 'qr'), JSON.stringify({ keylay: 'key', v: 1, key: ALICE, label: hostile }));
+
+    await expect(listItems(b)).toHaveCount(1);
+    const shown = await b.locator('#walletKeyList .wallet-label').textContent();
+    const cleaned = hostile.replace('\u202E', '').slice(0, 40);
+    expect(shown).toBe(`“${cleaned}”`);
+    expect(shown).not.toContain('\u202E');
+    await expect(b.locator('#walletKeyList img')).toHaveCount(0);
+    expect(await b.evaluate(() => window.__pwned)).toBeUndefined();
+    await close();
+  });
+
+  test('a wallet message that fails the consistency check is refused', async ({ browser }) => {
+    const { a, b, close } = await twoPeers(browser, 'playwright-wallet-bad-wallet');
+    // Right descriptor, wrong policy: the rebuilt wallet would say "2 of 3".
+    const forged = JSON.stringify({ keylay: 'wallet', v: 1, descriptor: EXPECTED_DESCRIPTOR, policy: '1 of 3', name: 'Keylay 2of3' });
+    await a.evaluate((m) => sendEncrypted(m, 'qr'), forged);
+    await expect.poll(() => b.evaluate(() => lastReceivedData)).toBe(forged);
+    await expect(b.locator('#scanStatus')).toContainText("failed Keylay's checks");
+    await expect(b.locator('#walletReceived')).toBeHidden();
+
+    // The same wallet with a consistent policy is accepted.
+    const good = JSON.stringify({ keylay: 'wallet', v: 1, descriptor: EXPECTED_DESCRIPTOR, policy: '2 of 3', name: 'Keylay 2of3' });
+    await a.evaluate((m) => sendEncrypted(m, 'qr'), good);
+    await expect(b.locator('#walletReceivedDescriptor')).toHaveValue(EXPECTED_DESCRIPTOR);
+    await close();
+  });
+
+  test('build errors come from the module unchanged', async ({ browser }) => {
+    const { b, close } = await twoPeers(browser, 'playwright-wallet-build-errors');
+    await openPanel(b);
+    await b.click('#walletBuildBtn');
+    await expect(b.locator('#walletBuildError')).toHaveText('A multisig wallet needs at least two keys.');
+
+    await keepKey(b, BOB);
+    await readKey(b, BOB);
+    await expect(b.locator('#walletKeepBtn')).toBeDisabled();       // already in the list
+
+    const testnet = `[73c5da0a/48'/1'/0'/2']${abandon.keys["m/48'/1'/0'/2' (testnet)"]}`;
+    await keepKey(b, testnet);
+    await b.click('#walletBuildBtn');
+    await expect(b.locator('#walletBuildError')).toHaveText('Some keys are mainnet and some are testnet. All keys must be on the same network.');
+    await expect(b.locator('#walletBuilt')).toBeHidden();
+    await close();
+  });
+
+  test('saved keys load back after Start over', async ({ browser }) => {
+    const { a, b, close } = await twoPeers(browser, 'playwright-wallet-save-load');
+    await sendKey(a, ALICE, 'Alice');
+    await keepKey(b, BOB, 'Bob');
+    await expect(listItems(b)).toHaveCount(2);
+    const saved = await downloadText(b, '#walletSaveBtn');
+    expect(saved.name).toMatch(/^keylay-wallet-keys-\d{4}-\d{2}-\d{2}\.json$/);
+    expect(JSON.parse(saved.text).keys.map(k => k.key)).toEqual([ALICE, BOB]);
+
+    b.once('dialog', d => d.accept());
+    await b.click('#walletStartOverBtn');
+    await expect(listItems(b)).toHaveCount(0);
+
+    await b.setInputFiles('#walletLoadInput', { name: saved.name, mimeType: 'application/json', buffer: Buffer.from(saved.text) });
+    await expect(listItems(b)).toHaveCount(2);
+    await expect(listItems(b).first()).toContainText('“Alice”');
+    await expect(listItems(b).first()).toContainText('received from your cosigner · loaded from a saved file');
+    await close();
+  });
+
+  test('Scan a QR reads a key export without relaying it, animated UR included', async ({ browser }) => {
+    const { a, b, close } = await twoPeers(browser, 'playwright-wallet-scan');
+    await openPanel(a);
+    // A static QR, as the camera loop hands it over.
+    await a.evaluate((t) => { scanTarget = 'wallet'; return handleRegularQRScan(t); }, fixture('seedsigner-export-xpub-static.txt').trim());
+    await expect(a.locator('#walletKeyCard')).toContainText('Device 73899086 · multisig account 0');
+
+    // An animated UR: SeedSigner's decoded export, re-encoded here as UR frames.
+    await a.click('#walletKeyCard button:has-text("Clear")');
+    const frames = await a.evaluate((text) => {
+      const enc = new KeylayUR.UREncoder('output-descriptor', KeylayUR.cborText(text), 60, 0);
+      return Array.from({ length: enc.fragmentsLength + 2 }, () => enc.nextPart());
+    }, fixture('seedsigner-export-xpub-animated-decoded.txt').trim());
+    expect(frames.length).toBeGreaterThan(3);
+    await a.evaluate(() => { scanTarget = 'wallet'; });
+    for (const f of frames.slice(1)) {                  // first frame missed
+      const keepGoing = await a.evaluate((f) => handleAnimatedQRScan(f), f);
+      if (!keepGoing) break;
+    }
+    await expect(a.locator('#walletKeyCard')).toContainText('Device 73899086 · multisig account 0');
+    expect(await a.evaluate(() => scanTarget)).toBe('relay');
+    // Nothing was relayed to the peer.
+    await b.waitForTimeout(300);
+    expect(await b.evaluate(() => lastReceivedData)).toBeNull();
+    await expect(listItems(b)).toHaveCount(0);
+    await close();
+  });
+});

@@ -336,6 +336,59 @@
       gap: 10px;
     }
 
+    /* ---- Set up a shared wallet ---- */
+    #genericSendHint { font-size: 13px; color: #666; max-width: 560px; margin: 6px auto 2px; }
+    #walletSetup {
+      max-width: 640px;
+      margin: 28px auto 8px;
+      text-align: left;
+      border: 1.5px solid #ddd;
+      border-radius: 8px;
+      padding: 0 16px;
+    }
+    #walletSetup > summary {
+      cursor: pointer;
+      font-weight: 700;
+      font-size: 17px;
+      padding: 14px 0;
+      color: #333;
+    }
+    #walletSetup .btn { font-size: 14px; padding: 8px 14px; margin: 0; }
+    #walletSetup label { font-size: 14px; }
+    .wallet-card { border-top: 1px solid #e5e5e5; padding: 12px 0; }
+    .wallet-card h4 { margin: 0 0 6px; font-size: 15px; }
+    .wallet-help, .wallet-note { font-size: 13px; color: #666; margin: 4px 0 8px; }
+    .wallet-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+    #walletInput, .wallet-out {
+      width: 100%;
+      box-sizing: border-box;
+      min-height: 70px;
+      font-family: monospace;
+      font-size: 12px;
+      padding: 6px;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      resize: vertical;
+    }
+    .wallet-out { background: #fafafa; min-height: 120px; }
+    .wallet-key { border: 1px solid #e3e3e3; border-radius: 6px; padding: 8px 10px; margin: 6px 0; font-size: 13px; }
+    .wallet-key-title { font-weight: 700; }
+    .wallet-mono { font-family: monospace; font-size: 12px; word-break: break-all; }
+    .wallet-tag { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 3px; background: #f1f1f1; color: #444; margin: 2px 4px 2px 0; }
+    .wallet-tag-warn { background: #fff3cd; color: #856404; }
+    .wallet-msg { font-size: 13px; padding: 8px 10px; border-radius: 5px; margin: 8px 0; white-space: pre-line; }
+    .wallet-msg:empty { display: none; }
+    .wallet-msg-error { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+    .wallet-msg-ok { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+    .wallet-msg-info { background: #eef4fb; color: #1d3b5c; border: 1px solid #c9dcf0; }
+    .wallet-safety { background: #fff7ed; border: 1px solid #fdba74; color: #4a2a05; border-radius: 6px; padding: 10px 12px; font-size: 13px; margin: 10px 0; }
+    .wallet-safety ol { margin: 6px 0 6px 20px; padding: 0; }
+    .wallet-safety p { margin: 4px 0; }
+    .wallet-input { padding: 6px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; }
+    #walletQr { text-align: center; margin: 10px 0; }
+    #walletQr img { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+    #walletQrCaption { font-size: 13px; color: #555; margin: 6px 0; }
+
     @media (prefers-color-scheme: dark) {
       body {
         background: #111;
@@ -442,6 +495,19 @@
       #scanStatus {
         /* overridden inline by JS, but provide dark defaults */
       }
+      #walletSetup { border-color: #444; }
+      #walletSetup > summary { color: #e5e5e5; }
+      .wallet-card { border-top-color: #333; }
+      .wallet-help, .wallet-note, #genericSendHint, #walletQrCaption { color: #aaa; }
+      #walletInput, .wallet-input { background: #222; color: #e5e5e5; border-color: #555; }
+      .wallet-out { background: #1a1a1a; color: #e5e5e5; border-color: #444; }
+      .wallet-key { border-color: #444; }
+      .wallet-tag { background: #2a2a2a; color: #ccc; }
+      .wallet-tag-warn { background: #3a2f0b; color: #fde68a; }
+      .wallet-msg-error { background: #2a0f0f; color: #fca5a5; border-color: #7f1d1d; }
+      .wallet-msg-ok { background: #0a2515; color: #86efac; border-color: #166534; }
+      .wallet-msg-info { background: #0f1c2b; color: #bcd6f2; border-color: #274766; }
+      .wallet-safety { background: #2a1a05; color: #fde3c4; border-color: #9a3412; }
     }
   </style>
 </head>
@@ -491,6 +557,7 @@
     ">Determining role...</div>
     <div id="scanStatus" style="display:none; margin: 1em; padding: 1em; border-radius: 5px;"></div>
 
+    <p id="genericSendHint" style="display:none;">Send something else (a PSBT, a descriptor, any QR) with Start Scan or Upload File. Cosigner keys and finished wallets go through “Set up a shared wallet” below.</p>
     <button id="startScanBtn" style="display:none;" class="btn btn-primary">Start Scan</button>
     <button id="stopScanBtn" style="display:none;" class="btn btn-danger">Stop Scan</button>
     <button id="claimSenderBtn" style="display:none;" class="btn btn-secondary">Claim Sender Role</button>
@@ -537,6 +604,61 @@
         </div>
       </div>
     </div>
+
+    <!-- Set up a shared wallet (issue #7). Built by the code under "SET UP A SHARED WALLET". -->
+    <details id="walletSetup">
+      <summary>Set up a shared wallet</summary>
+      <p class="wallet-help">Collect each cosigner's key, build a native-segwit multisig wallet (2 to 15 keys), and send the finished wallet to every cosigner. Only public keys pass through here, and Keylay never shows addresses: each person checks the wallet on their own signing device.</p>
+
+      <div id="walletAddKey" class="wallet-card">
+        <h4>Add a key</h4>
+        <p class="wallet-help">Paste, scan, or upload the key your wallet or signing device exports for a multisig wallet (often labeled “multisig” or “P2WSH”).</p>
+        <textarea id="walletInput" spellcheck="false" autocomplete="off" placeholder="Paste a key export here, e.g. [73c5da0a/48'/0'/0'/2']xpub…"></textarea>
+        <div class="wallet-row">
+          <button id="walletReadBtn" class="btn btn-primary">Read key</button>
+          <button id="walletScanBtn" class="btn btn-secondary">Scan a QR</button>
+          <span class="file-input-wrapper">
+            <button class="btn btn-secondary" tabindex="-1">Upload a file</button>
+            <input type="file" id="walletFileInput" accept=".txt,.json,.bsms,.ur,.desc,.text">
+          </span>
+        </div>
+        <div id="walletOutcome"></div>
+      </div>
+
+      <div id="walletListCard" class="wallet-card">
+        <h4>Keys for this wallet <span id="walletKeyCount"></span></h4>
+        <div id="walletKeyList"></div>
+        <div id="walletListStatus" class="wallet-msg"></div>
+        <div class="wallet-row">
+          <label for="walletThreshold">Signatures required</label>
+          <select id="walletThreshold" class="wallet-input"></select>
+          <label for="walletName">Wallet name</label>
+          <input type="text" id="walletName" class="wallet-input" maxlength="20" placeholder="Keylay 2of3" autocomplete="off">
+        </div>
+        <div class="wallet-row">
+          <button id="walletBuildBtn" class="btn btn-primary">Build the wallet</button>
+        </div>
+        <div id="walletBuildError" class="wallet-msg wallet-msg-error"></div>
+        <div class="wallet-row">
+          <button id="walletSaveBtn" class="btn btn-secondary">Save keys collected so far</button>
+          <span class="file-input-wrapper">
+            <button class="btn btn-secondary" tabindex="-1">Load saved keys</button>
+            <input type="file" id="walletLoadInput" accept=".json">
+          </span>
+          <button id="walletStartOverBtn" class="btn btn-danger">Start over</button>
+        </div>
+        <p class="wallet-note">The saved file holds only public keys, but it shows who cosigns with whom. Keep it private.</p>
+      </div>
+
+      <div id="walletBuilt" class="wallet-card" style="display:none;"></div>
+      <div id="walletReceived" class="wallet-card" style="display:none;"></div>
+
+      <div id="walletQr" style="display:none;">
+        <img id="walletQrImg" alt="Animated QR code of the wallet descriptor">
+        <div id="walletQrCaption"></div>
+        <button id="walletQrStopBtn" class="btn btn-secondary">Hide QR</button>
+      </div>
+    </details>
   </div>
 
   <!-- Save Format Dialog Modal -->
@@ -11408,6 +11530,563 @@ function extractPayload(type, rawCbor) {
     };
   })();
   </script>
+  <!-- Keylay wallet setup (window.KeylayWallet) — ORIGINAL Keylay code, not a vendored dependency.
+       Reads cosigner key exports and builds the wsh(sortedmulti(...)) wallet descriptor and
+       Coldcard setup file. Source of truth: tools/wallet-setup.mjs (this block is generated
+       from it; tools/verify-wallet-sync.mjs checks they match). Tested by
+       tools/wallet-setup-test.mjs. Public keys only; sends nothing. -->
+  <script>
+  window.KeylayWallet = (function () {
+// ============================================================================
+// wallet-setup.mjs — read cosigner key exports and build a multisig wallet
+// ----------------------------------------------------------------------------
+// Source of truth for the "Set up a shared wallet" feature. Same pattern as
+// ur-native.mjs: this file is tested in Node (tools/wallet-setup-test.mjs) and
+// pasted into index.html as one block, `window.KeylayWallet`, with the import
+// line below replaced by:  const { sha256, descriptorChecksum } = window.KeylayUR;
+//
+// What it does:
+//   readKeyExport(text)  — find the cosigner keys in whatever a wallet or device
+//                          exported: Coldcard JSON, a Coldcard multisig setup
+//                          file, a BSMS file, a descriptor (including a whole
+//                          wallet's descriptor, e.g. Nunchuk's dummy-wallet
+//                          workaround), decoded UR crypto-account text, or a
+//                          plain [fingerprint/path]xpub line.
+//   chooseKey(result, fp)— when an export holds several keys, the person who
+//                          made it picks theirs by fingerprint.
+//   completeKey(partial, {fingerprint, account})
+//                        — when an export has the key but not its fingerprint
+//                          or path (Sparrow's xpub QR), the key's owner types the
+//                          8-character fingerprint; the path is read from the key.
+//   buildWallet({...})   — sort the keys and build the wallet descriptor
+//                          (byte-exact with MSP spec §6.6a for the template
+//                          form) plus the files wallets import.
+//
+// Only public keys pass through here. Nothing is sent anywhere.
+// Not computed here: addresses (that needs secp256k1 math the browser doesn't
+// provide). The first receive address is read from each signing device's own
+// screen and compared between people — the check that matters anyway.
+// Scope of v1: native segwit multisig, wsh(sortedmulti(...)), BIP-48 keys.
+// ============================================================================
+
+const { sha256, descriptorChecksum } = window.KeylayUR;
+
+// ---------- extended public keys (xpub) ----------
+
+const BASE58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+
+/** Version bytes of every xpub variant we accept, and what each one means. */
+const XPUB_VERSIONS = {
+  '0488b21e': { network: 'main', label: 'xpub' },
+  '049d7cb2': { network: 'main', label: 'ypub' },
+  '04b24746': { network: 'main', label: 'zpub' },
+  '0295b43f': { network: 'main', label: 'Ypub' },
+  '02aa7ed3': { network: 'main', label: 'Zpub' },
+  '043587cf': { network: 'test', label: 'tpub' },
+  '044a5262': { network: 'test', label: 'upub' },
+  '045f1cf6': { network: 'test', label: 'vpub' },
+  '024289ef': { network: 'test', label: 'Upub' },
+  '02575483': { network: 'test', label: 'Vpub' },
+};
+const STANDARD_VERSION = { main: '0488b21e', test: '043587cf' };
+
+const toHex = u8 => Array.from(u8, b => b.toString(16).padStart(2, '0')).join('');
+const fromHex = hex => Uint8Array.from(hex.match(/../g).map(h => parseInt(h, 16)));
+
+/** @param {string} str @returns {Uint8Array} */
+function base58Decode(str) {
+  const bytes = [];
+  for (const ch of str) {
+    let carry = BASE58.indexOf(ch);
+    if (carry < 0) throw new Error(`"${ch}" is not a valid character in an extended public key`);
+    for (let i = 0; i < bytes.length; i++) {
+      carry += bytes[i] * 58;
+      bytes[i] = carry & 0xff;
+      carry >>= 8;
+    }
+    while (carry > 0) { bytes.push(carry & 0xff); carry >>= 8; }
+  }
+  for (const ch of str) { if (ch !== '1') break; bytes.push(0); }
+  return Uint8Array.from(bytes.reverse());
+}
+
+/** @param {Uint8Array} bytes @returns {string} */
+function base58Encode(bytes) {
+  const digits = [];
+  for (const byte of bytes) {
+    let carry = byte;
+    for (let i = 0; i < digits.length; i++) {
+      carry += digits[i] << 8;
+      digits[i] = carry % 58;
+      carry = (carry / 58) | 0;
+    }
+    while (carry > 0) { digits.push(carry % 58); carry = (carry / 58) | 0; }
+  }
+  let out = '';
+  for (const byte of bytes) { if (byte !== 0) break; out += '1'; }
+  for (let i = digits.length - 1; i >= 0; i--) out += BASE58[digits[i]];
+  return out;
+}
+
+const checksum4 = payload => sha256(sha256(payload)).slice(0, 4);
+
+/**
+ * Decode any xpub variant (xpub, tpub, Zpub, Vpub, ...) and check its checksum.
+ * @returns {{ network: 'main'|'test', variant: string, depth: number,
+ *             childNumber: number, publicKeyHex: string, standard: string }}
+ *          `standard` is the same key re-encoded as xpub (mainnet) or tpub (testnet).
+ */
+function decodeXpub(text) {
+  const raw = base58Decode(text);
+  if (raw.length !== 82) throw new Error('not an extended public key (wrong length)');
+  const payload = raw.slice(0, 78);
+  if (toHex(checksum4(payload)) !== toHex(raw.slice(78))) {
+    throw new Error('the key is damaged: its checksum does not match (a character may have been mistyped)');
+  }
+  const version = XPUB_VERSIONS[toHex(payload.slice(0, 4))];
+  if (!version) throw new Error('not an extended public key this tool knows (unknown version prefix)');
+  const publicKey = payload.slice(45, 78);
+  if (publicKey[0] !== 0x02 && publicKey[0] !== 0x03) throw new Error('the key bytes are not a valid public key');
+  const childNumber = new DataView(payload.buffer, payload.byteOffset + 9, 4).getUint32(0, false);
+  const std = Uint8Array.from([...fromHex(STANDARD_VERSION[version.network]), ...payload.slice(4)]);
+  return {
+    network: version.network,
+    variant: version.label,
+    depth: payload[4],
+    childNumber,
+    publicKeyHex: toHex(publicKey),
+    standard: base58Encode(Uint8Array.from([...std, ...checksum4(std)])),
+  };
+}
+
+// ---------- key paths ----------
+
+/** "48h/0'/0H/2'" or "m/48'/0'/0'/2'" -> [{index: 48, hardened: true}, ...] */
+function parsePath(pathText) {
+  const parts = pathText.replace(/^m\/?/, '').split('/').filter(Boolean);
+  return parts.map(p => {
+    const m = p.match(/^(\d+)(['hH]?)$/);
+    if (!m) throw new Error(`"${p}" is not a valid step in a key path`);
+    const index = Number(m[1]);
+    if (index >= 0x80000000) throw new Error(`"${p}" is out of range in a key path`);
+    return { index, hardened: m[2] !== '' };
+  });
+}
+const pathToString = steps => steps.map(s => s.index + (s.hardened ? "'" : '')).join('/');
+
+/** BIP-48 native-segwit multisig path: m/48'/coin'/account'/2'. */
+function bip48Wsh(steps) {
+  if (steps.length !== 4 || !steps.every(s => s.hardened)) return null;
+  if (steps[0].index !== 48 || steps[3].index !== 2 || steps[1].index > 1) return null;
+  return { network: steps[1].index === 0 ? 'main' : 'test', account: steps[2].index };
+}
+
+// ---------- one cosigner key ----------
+
+/**
+ * Validate one key found in an export and put it in standard form.
+ * @param {string} fingerprintText 8 hex digits
+ * @param {string} pathText origin path, with or without a leading "m/"
+ * @param {string} xpubText any xpub variant
+ * @param {string} context the script around it: 'wsh', 'sh-wsh', 'single-sig', 'none', ...
+ * @returns {CosignerKey}
+ *
+ * @typedef {object} CosignerKey
+ * @property {string} fingerprint  8 lowercase hex digits
+ * @property {string} path         e.g. "48'/0'/0'/2'" (no leading m/)
+ * @property {string} xpub         standard xpub or tpub
+ * @property {'main'|'test'} network
+ * @property {string} expression   "[fingerprint/path]xpub" as it goes in a descriptor
+ * @property {string} publicKeyHex for duplicate detection
+ * @property {boolean} multisigPath true when the path is BIP-48 native-segwit multisig
+ * @property {string} context
+ * @property {string[]} notes      plain-language warnings to show the person
+ * @property {boolean} enteredByHand true when the owner typed the fingerprint or account
+ */
+function makeKey(fingerprintText, pathText, xpubText, context) {
+  if (!/^[0-9a-fA-F]{8}$/.test(fingerprintText)) throw new Error(`"${fingerprintText}" is not a fingerprint (8 hex digits)`);
+  if (/^0{8}$/.test(fingerprintText)) throw new Error('the fingerprint is missing (00000000)');
+  const steps = parsePath(pathText);
+  const decoded = decodeXpub(xpubText);
+  checkPathMatchesKey(steps, decoded);
+  const notes = [];
+  const bip48 = bip48Wsh(steps);
+  if (!bip48) notes.push(`The path m/${pathToString(steps)} is not the usual multisig path (m/48'/0'/0'/2'). Some wallets will not accept it.`);
+  else if (bip48.network !== decoded.network) notes.push('The path says one network (mainnet or testnet) and the key says the other.');
+  const fingerprint = fingerprintText.toLowerCase();
+  const path = pathToString(steps);
+  return {
+    fingerprint, path, xpub: decoded.standard, network: decoded.network,
+    expression: `[${fingerprint}/${path}]${decoded.standard}`,
+    publicKeyHex: decoded.publicKeyHex,
+    multisigPath: !!bip48, context, notes, enteredByHand: false,
+  };
+}
+
+/** The key itself records how deep it is and its last path step; the label must agree. */
+function checkPathMatchesKey(steps, decoded) {
+  if (decoded.depth === 0) throw new Error('this is a master key, not an account key');
+  if (decoded.depth !== steps.length) {
+    throw new Error(`the path m/${pathToString(steps)} has ${steps.length} steps but the key is ${decoded.depth} steps deep, so the path label is wrong`);
+  }
+  const last = steps[steps.length - 1];
+  if (decoded.childNumber !== ((last.index | (last.hardened ? 0x80000000 : 0)) >>> 0)) {
+    throw new Error(`the key was not derived at the path m/${pathToString(steps)}, so the path label is wrong`);
+  }
+}
+
+const HARDENED = 0x80000000;
+
+/** Plain-language name for what a key is for, from its path. */
+function explainPath(steps) {
+  const [purpose, , , script] = steps.map(s => s.index);
+  if (purpose === 48 && script === 1) return 'This is a multisig key for nested segwit (P2SH-P2WSH).';
+  if (purpose === 48 && script === 3) return 'This is a multisig key for Taproot.';
+  if (purpose === 84) return 'This is a single-signature key (native segwit).';
+  if (purpose === 49) return 'This is a single-signature key (nested segwit).';
+  if (purpose === 44) return 'This is a single-signature key (legacy).';
+  if (purpose === 86) return 'This is a single-signature key (Taproot).';
+  return `This key's path, m/${pathToString(steps)}, is not a multisig path.`;
+}
+const EXPORT_AGAIN = "Export the multisig key for native segwit instead (often labeled \"multisig\" or \"P2WSH\"; its path is m/48'/0'/0'/2').";
+
+/** Same idea when there is no path label: judge by depth and last step alone. */
+function explainBareKey(decoded) {
+  if (decoded.depth === 3) return 'This looks like a single-signature account key.';
+  if (decoded.depth === 4 && decoded.childNumber === (HARDENED | 1) >>> 0) return 'This looks like a multisig key for nested segwit (P2SH-P2WSH).';
+  if (decoded.depth === 4 && decoded.childNumber === (HARDENED | 3) >>> 0) return 'This looks like a multisig key for Taproot.';
+  return 'This is not a multisig account key.';
+}
+
+/**
+ * A key that arrived without its fingerprint, its path, or both. Only the
+ * key's owner can supply the fingerprint; the path of a BIP-48 native-segwit
+ * key is fixed except for the account number.
+ * @typedef {object} PartialKey
+ * @property {string} xpub standard xpub or tpub
+ * @property {'main'|'test'} network
+ * @property {string|null} fingerprint
+ * @property {string|null} path
+ * @property {('fingerprint'|'account')[]} needs
+ */
+function makePartial(xpubText, fingerprintText, pathText) {
+  const decoded = decodeXpub(xpubText);
+  if (pathText) {
+    const steps = parsePath(pathText);
+    checkPathMatchesKey(steps, decoded);
+    if (!bip48Wsh(steps)) throw new Error(`${explainPath(steps)} ${EXPORT_AGAIN}`);
+  } else if (!(decoded.depth === 4 && decoded.childNumber === (HARDENED | 2) >>> 0)) {
+    throw new Error(`${explainBareKey(decoded)} ${EXPORT_AGAIN}`);
+  }
+  const fingerprint = fingerprintText && !/^0{8}$/.test(fingerprintText) ? fingerprintText.toLowerCase() : null;
+  const needs = [];
+  if (!fingerprint) needs.push('fingerprint');
+  if (!pathText) needs.push('account');
+  return { xpub: decoded.standard, network: decoded.network, fingerprint, path: pathText ? pathToString(parsePath(pathText)) : null, needs };
+}
+
+/**
+ * Finish a PartialKey with what its owner types in.
+ * @param {PartialKey} partial
+ * @param {{ fingerprint?: string, account?: number }} answers
+ * @returns {CosignerKey} marked enteredByHand
+ */
+function completeKey(partial, { fingerprint = '', account = 0 } = {}) {
+  const fp = partial.fingerprint || String(fingerprint).trim();
+  if (!/^[0-9a-fA-F]{8}$/.test(fp) || /^0{8}$/.test(fp)) {
+    throw new Error('Enter the 8-character master fingerprint your wallet or device shows for this key (digits 0-9 and letters a-f).');
+  }
+  if (!Number.isInteger(account) || account < 0 || account >= HARDENED) throw new Error('The account number must be a whole number, usually 0.');
+  const path = partial.path || `48'/${partial.network === 'main' ? 0 : 1}'/${account}'/2'`;
+  const key = makeKey(fp, path, partial.xpub, 'none');
+  return {
+    ...key,
+    enteredByHand: true,
+    notes: [...key.notes, 'Part of this key was typed by hand. A wrong fingerprint or account still builds a wallet, but this key cannot sign for it; the device check before funding catches that.'],
+  };
+}
+
+/** Plain-language description of a key, for the screen. */
+function describeKey(key) {
+  const bip48 = bip48Wsh(parsePath(key.path));
+  const kind = bip48 ? `multisig account ${bip48.account}` : `path m/${key.path}`;
+  return `Device ${key.fingerprint} · ${kind}${key.network === 'test' ? ' · testnet' : ''}`;
+}
+
+// ---------- reading exports ----------
+
+const KEY_EXPRESSION = /\[([0-9a-fA-F]{8})((?:\/\d+['hH]?)*)\]([1-9A-HJ-NP-Za-km-z]{100,120})/g;
+const BARE_XPUB = /(?<![1-9A-HJ-NP-Za-km-z\]])[xyzXYZtuvUV]pub[1-9A-HJ-NP-Za-km-z]{100,115}(?![1-9A-HJ-NP-Za-km-z])/g;
+const HAS_ORIGIN = /\[[0-9a-fA-F]{8}/;
+const TRAILING_CHECKSUM = /^(.*?)#([qpzry9x8gf2tvdw0s3jn54khce6mua7l]{8})\s*$/;
+
+/** Which script a descriptor line wraps its keys in. */
+function scriptContext(line) {
+  const s = line.trim().toLowerCase();
+  if (s.startsWith('wsh(')) return 'wsh';
+  if (s.startsWith('sh(wsh(')) return 'sh-wsh';
+  if (/^(wpkh|pkh|tr|sh\(wpkh)\(/.test(s)) return 'single-sig';
+  if (s.startsWith('sh(')) return 'sh';
+  return 'none';
+}
+
+/** Collects what a scan finds: complete keys, keys missing a fingerprint or path, and problems. */
+function newScan() { return { found: [], partials: [], problems: [] }; }
+
+function addKey(scan, fp, path, xpub, context) {
+  try {
+    if (/^0{8}$/.test(fp) || path === '') scan.partials.push(makePartial(xpub, fp, path || null));
+    else scan.found.push(makeKey(fp, path, xpub, context));
+  } catch (e) {
+    const text = e.message.charAt(0).toUpperCase() + e.message.slice(1).replace(/\.?$/, '.');
+    scan.problems.push(/^0{8}$/.test(fp) ? text : `Key ${fp.toLowerCase()}: ${text}`);
+  }
+}
+
+/**
+ * Descriptors, BSMS files, decoded crypto-account text, and plain
+ * [fingerprint/path]xpub lines. A line ending in a descriptor checksum is
+ * verified first: the xpub's own checksum does not cover the fingerprint or path.
+ */
+function scanDescriptorText(text, scan) {
+  for (const line of text.split(/\r?\n/)) {
+    const c = line.match(TRAILING_CHECKSUM);
+    if (c) {
+      const expected = descriptorChecksum(c[1].trim());
+      if (expected && expected !== c[2]) {
+        scan.problems.push("A descriptor in this export is damaged: its checksum doesn't match, so something in it was changed or mistyped.");
+        continue;
+      }
+    }
+    const context = scriptContext(line);
+    for (const m of line.matchAll(KEY_EXPRESSION)) addKey(scan, m[1], m[2].replace(/^\//, ''), m[3], context);
+  }
+}
+
+/** Coldcard's multisig setup file: "Derivation: m/..." lines and "XFP: xpub" lines. */
+function scanColdcardSetupFile(text, scan) {
+  let derivation = null;
+  for (const line of text.split(/\r?\n/)) {
+    const d = line.match(/^\s*#?\s*derivation\s*:\s*(\S+)/i);
+    if (d) { derivation = d[1]; continue; }
+    const k = line.match(/^\s*([0-9a-fA-F]{8})\s*:\s*(\S+)/);
+    if (!k) continue;
+    if (!derivation) { scan.problems.push(`The key for ${k[1]} has no derivation path in the file.`); continue; }
+    addKey(scan, k[1], derivation, k[2], 'wsh');
+  }
+}
+
+/**
+ * Coldcard-style JSON and similar: an xpub value with a path beside it, and the
+ * fingerprint from the same object or the nearest enclosing one. Handles
+ * {"xfp", "p2wsh_deriv", "p2wsh"}, {"bip48_2": {"deriv", "xpub"}}, and
+ * {"xfp", "path", "xpub"} shapes.
+ */
+function scanJson(value, scan, inheritedFp = null) {
+  if (Array.isArray(value)) { value.forEach(v => scanJson(v, scan, inheritedFp)); return; }
+  if (!value || typeof value !== 'object') return;
+  const fp = value.xfp || value.fingerprint || value.master_fingerprint || inheritedFp;
+  const tryKey = (pathText, xpubText, context) => {
+    if (typeof pathText !== 'string' || typeof xpubText !== 'string') return;
+    addKey(scan, fp ? String(fp) : '00000000', pathText, xpubText, context);
+  };
+  for (const [name, v] of Object.entries(value)) {
+    const base = name.endsWith('_deriv') ? name.slice(0, -'_deriv'.length) : null;
+    if (base && typeof value[base] === 'string') {
+      tryKey(v, value[base], base === 'p2wsh' ? 'wsh' : base === 'p2sh_p2wsh' ? 'sh-wsh' : 'other');
+    }
+  }
+  const pathText = value.deriv || value.derivation || value.path;
+  if (pathText && typeof value.xpub === 'string') tryKey(pathText, value.xpub, 'none');
+  for (const v of Object.values(value)) if (v && typeof v === 'object') scanJson(v, scan, fp);
+}
+
+/** Text copied from a wallet's key-details screen: "Fingerprint: …", "Derivation: …", the xpub. */
+function scanLabeledFields(text, scan) {
+  const xpubs = text.match(BARE_XPUB) || [];
+  if (xpubs.length !== 1) return;
+  const fp = text.match(/(?:master[\s_-]*)?(?:fingerprint|xfp)\s*[:=]?\s*["']?([0-9a-fA-F]{8})\b/i);
+  const path = text.match(/(?:derivation(?:[\s_-]*path)?|deriv|path)\s*[:=]\s*["']?(m(?:\/\d+['hH]?)+)/i);
+  if (!fp && !path) return;
+  addKey(scan, fp ? fp[1] : '00000000', path ? path[1] : '', xpubs[0], 'none');
+}
+
+/** An xpub on its own, with no fingerprint or path (Sparrow's xpub QR). */
+function scanBareXpubs(text, scan) {
+  for (const x of text.match(BARE_XPUB) || []) addKey(scan, '00000000', '', x, 'none');
+}
+
+function scanAll(input) {
+  const scan = newScan();
+  if (input.startsWith('{') || input.startsWith('[{')) {
+    let parsed = null;
+    try { parsed = JSON.parse(input); } catch { /* not JSON after all */ }
+    if (parsed) scanJson(parsed, scan);
+  } else if (/^\s*(policy|format)\s*:/im.test(input) && /^\s*[0-9a-fA-F]{8}\s*:/m.test(input)) {
+    scanColdcardSetupFile(input, scan);
+  } else if (HAS_ORIGIN.test(input)) {
+    scanDescriptorText(input, scan);
+  } else {
+    scanLabeledFields(input, scan);
+    if (!scan.found.length && !scan.partials.length && !scan.problems.length) scanBareXpubs(input, scan);
+  }
+  return scan;
+}
+
+/**
+ * Find the cosigner key(s) in an export.
+ * @param {string} text the export as text (a file's contents, a scanned QR's
+ *        text, or decoded UR crypto-account text)
+ * @returns {{ choice: 'auto'|'pick'|'complete'|'none', key: CosignerKey|null,
+ *             candidates: CosignerKey[], partial: PartialKey|null,
+ *             problems: string[], message: string }}
+ *   'auto':     exactly one multisig key; `key` is it.
+ *   'pick':     several people's keys (e.g. a whole wallet's descriptor); the
+ *               person who made the export picks theirs with chooseKey().
+ *   'complete': one key missing its fingerprint and/or path; the key's owner
+ *               supplies them with completeKey(). `partial.needs` says what.
+ *   'none':     nothing usable; `message` says why and what to do instead.
+ */
+function readKeyExport(text) {
+  const input = String(text).replace(/^﻿/, '').trim();
+  let scan = scanAll(input);
+  if (!scan.found.length && !scan.partials.length) {
+    // A key broken across lines or padded with spaces when it was copied.
+    const compact = input.replace(/\s+/g, '');
+    if (compact !== input) {
+      const retry = scanAll(compact);
+      if (retry.found.length || retry.partials.length) scan = retry;
+    }
+  }
+  const { found, partials, problems } = scan;
+
+  // Keep keys usable in a native-segwit multisig wallet; one entry per distinct key.
+  const usable = [];
+  for (const k of found) {
+    if (['sh-wsh', 'sh', 'single-sig', 'other'].includes(k.context)) continue;
+    if (k.context === 'none' && !k.multisigPath) continue;
+    if (!usable.some(u => u.publicKeyHex === k.publicKeyHex)) usable.push(k);
+  }
+  const result = (choice, extra) => ({ choice, key: null, candidates: usable, partial: null, problems, message: '', ...extra });
+
+  if (usable.length === 1) return result('auto', { key: usable[0] });
+  if (usable.length > 1) {
+    return result('pick', { message: `This export contains ${usable.length} keys. Pick yours: match the fingerprint your device or wallet shows for your key.` });
+  }
+  if (partials.length === 1) {
+    const p = partials[0];
+    const asks = p.needs.includes('fingerprint')
+      ? "If your wallet can export the key for a multisig wallet, use that instead: it includes both (in Sparrow, the Export… button on the key's panel under Settings). Otherwise enter your key's 8-character master fingerprint, shown with the key in your wallet or on your device (in Sparrow, \"Master fingerprint\" on the same panel)."
+      : '';
+    const account = p.needs.includes('account')
+      ? " The path is read from the key itself (m/48'/0'/account'/2'); the account is 0 unless you chose another when you made the key."
+      : '';
+    const what = p.needs.length === 2 ? 'its fingerprint or path' : p.needs[0] === 'fingerprint' ? 'its fingerprint' : 'its path';
+    return result('complete', { partial: p, message: `This export has the key but not ${what}. ${asks}${account}`.trim() });
+  }
+  if (partials.length > 1) {
+    return result('none', { message: 'This export has several keys without fingerprints. Export just your own key, with its fingerprint.' });
+  }
+
+  let message = 'No multisig key found in this export.';
+  const wrongKind = found.find(k => !usable.includes(k));
+  if (wrongKind) {
+    message = wrongKind.context === 'sh-wsh' || wrongKind.context === 'sh'
+      ? `This is a key from a nested segwit (P2SH) wallet. ${EXPORT_AGAIN}`
+      : wrongKind.context === 'single-sig' ? `This is a single-signature wallet's key. ${EXPORT_AGAIN}`
+      : `${explainPath(parsePath(wrongKind.path))} ${EXPORT_AGAIN}`;
+  } else if (problems.length) {
+    message = problems[0];
+  }
+  return result('none', { message });
+}
+
+/** For a 'pick' result: return the candidate with this fingerprint. */
+function chooseKey(result, fingerprint) {
+  const fp = String(fingerprint).trim().toLowerCase();
+  const matches = result.candidates.filter(k => k.fingerprint === fp);
+  if (matches.length !== 1) throw new Error(`No single key with fingerprint ${fp} in this export.`);
+  return matches[0];
+}
+
+// ---------- building the wallet ----------
+
+const MAX_KEYS = 15; // P2WSH sortedmulti allows 20 (BIP-383); Coldcard and most devices stop at 15.
+
+/**
+ * Build a native-segwit multisig wallet from cosigner keys.
+ * @param {{ keys: CosignerKey[], threshold: number, name?: string }} args
+ * @returns {{ policy: string, network: 'main'|'test', keys: CosignerKey[],
+ *             descriptor: string, receiveDescriptor: string, changeDescriptor: string,
+ *             templateDescriptor: string, coldcardSetupFile: string, name: string }}
+ *   descriptor: one line covering receive and change (BIP-389 "/<0;1>/*").
+ *   receiveDescriptor / changeDescriptor: the older two-line form.
+ *   templateDescriptor: the BSMS/BIP-388 form ("/**"), byte-exact with MSP §6.6a.
+ */
+function buildWallet({ keys, threshold, name = '' }) {
+  const n = keys.length;
+  if (n < 2) throw new Error('A multisig wallet needs at least two keys.');
+  if (n > MAX_KEYS) throw new Error(`At most ${MAX_KEYS} keys: most signing devices cannot register a larger wallet.`);
+  if (!Number.isInteger(threshold) || threshold < 1 || threshold > n) {
+    throw new Error(`The number of signatures required must be between 1 and ${n}.`);
+  }
+  const networks = new Set(keys.map(k => k.network));
+  if (networks.size !== 1) throw new Error('Some keys are mainnet and some are testnet. All keys must be on the same network.');
+  const seen = new Map();
+  for (const k of keys) {
+    if (seen.has(k.publicKeyHex)) throw new Error(`The same key was added twice (device ${k.fingerprint}). Each cosigner must contribute a different key.`);
+    seen.set(k.publicKeyHex, k);
+  }
+  const fps = keys.map(k => k.fingerprint);
+  if (new Set(fps).size !== fps.length) {
+    // Allowed (two accounts on one device), but it defeats the point of multisig for most people.
+    keys = keys.map(k => fps.filter(f => f === k.fingerprint).length > 1
+      ? { ...k, notes: [...k.notes, `Device ${k.fingerprint} holds more than one key in this wallet.`] } : k);
+  }
+
+  const sorted = [...keys].sort((a, b) => (a.expression < b.expression ? -1 : a.expression > b.expression ? 1 : 0));
+  const withChecksum = body => `${body}#${descriptorChecksum(body)}`;
+  const descriptorWith = suffix => withChecksum(`wsh(sortedmulti(${threshold},${sorted.map(k => k.expression + suffix).join(',')}))`);
+  const network = [...networks][0];
+  const walletName = (name || `Keylay ${threshold}of${n}`).replace(/[^A-Za-z0-9 _-]/g, '').slice(0, 20).trim() || `Keylay ${threshold}of${n}`;
+
+  return {
+    policy: `${threshold} of ${n}`,
+    network,
+    keys: sorted,
+    name: walletName,
+    descriptor: descriptorWith('/<0;1>/*'),
+    receiveDescriptor: descriptorWith('/0/*'),
+    changeDescriptor: descriptorWith('/1/*'),
+    templateDescriptor: descriptorWith('/**'),
+    coldcardSetupFile: coldcardSetupFile(walletName, threshold, sorted),
+  };
+}
+
+/** Coldcard's multisig setup file format (also imported by Sparrow and others). */
+function coldcardSetupFile(name, threshold, sortedKeys) {
+  const lines = [
+    '# Multisig setup file created by Keylay (keylay.org)',
+    '#',
+    `Name: ${name}`,
+    `Policy: ${threshold} of ${sortedKeys.length}`,
+  ];
+  const paths = new Set(sortedKeys.map(k => k.path));
+  if (paths.size === 1) lines.push(`Derivation: m/${sortedKeys[0].path}`);
+  lines.push('Format: P2WSH', '');
+  for (const k of sortedKeys) {
+    if (paths.size > 1) lines.push(`Derivation: m/${k.path}`);
+    lines.push(`${k.fingerprint.toUpperCase()}: ${k.xpub}`);
+  }
+  return lines.join('\n') + '\n';
+}
+
+
+    return {
+      readKeyExport, chooseKey, completeKey, buildWallet, describeKey, decodeXpub, base58Decode, base58Encode, parsePath, makeKey,
+    };
+  })();
+  </script>
 
   <script>
     // *** Keylay v0.9.3 - BINARY FILE RELAY + BBQR ENCODE/DECODE ***
@@ -12262,9 +12941,13 @@ function extractPayload(type, rawCbor) {
     // [E6] The sender's filename is shown only as a label, never used to save. Control and
     // bidirectional-override characters are removed (they can make "invoice\u202Efdp.psbt"
     // display as "invoicepsbt.pdf"), and it is cut to 60 characters.
-    function peerLabelSuffix(name) {
+    // Also used for cosigner labels in "Set up a shared wallet" (cleanPeerLabel).
+    function cleanPeerLabel(name, max = 60) {
       if (typeof name !== 'string') return '';
-      const label = name.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').trim().slice(0, 60);
+      return name.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').trim().slice(0, max);
+    }
+    function peerLabelSuffix(name) {
+      const label = cleanPeerLabel(name, 60);
       return label ? ` (sender's name for it: “${label}”)` : '';
     }
 
@@ -12525,6 +13208,7 @@ function extractPayload(type, rawCbor) {
     let urTotalFrames = 0;       // pieces in that animation (the N in "seq-N")
     let urCurrentType = null;
     let lastScannedFrame = null;
+    let scanTarget = 'relay';     // 'relay': Start Scan sends what it reads; 'wallet': "Scan a QR" in Set up a shared wallet reads a key export
 
     // BBQR sequence tracking
     let bbqrFrames = new Map();
@@ -13269,8 +13953,14 @@ function extractPayload(type, rawCbor) {
       
       if (result.success && result.isComplete) {
         if (DEBUG) console.log('🛑 BBQR SEQUENCE COMPLETE - STOPPING SCAN');
+        const target = scanTarget;
         stopScanning();
         const dataStr = typeof result.data === 'string' ? result.data : JSON.stringify(result.data);
+        if (target === 'wallet') {
+          resetAnimatedQRState();
+          walletTakeScan(dataStr);
+          return false;
+        }
 
         // Store for save functionality
         lastScannedData = dataStr;
@@ -13306,8 +13996,14 @@ function extractPayload(type, rawCbor) {
       
       if (result.success && result.isComplete) {
         if (DEBUG) console.log('🛑 SEQUENCE COMPLETE - STOPPING SCAN');
+        const target = scanTarget;
         stopScanning();
         const dataStr = typeof result.data === 'string' ? result.data : JSON.stringify(result.data);
+        if (target === 'wallet') {
+          resetAnimatedQRState();
+          walletTakeScan(dataStr);
+          return false;
+        }
         
         // Store for save functionality
         lastScannedData = dataStr;
@@ -13341,7 +14037,12 @@ function extractPayload(type, rawCbor) {
 
     async function handleRegularQRScan(scannedText) {
       if (DEBUG) console.log('🛑 REGULAR QR - STOPPING SCAN');
+      const target = scanTarget;
       stopScanning();
+      if (target === 'wallet') {
+        walletTakeScan(scannedText);
+        return false;
+      }
 
       // Store for save functionality
       lastScannedData = scannedText;
@@ -13748,11 +14449,15 @@ function extractPayload(type, rawCbor) {
       }
       if (video) video.style.display = "none";
       if (startScanBtn) {
-        startScanBtn.style.display = "inline-block";
+        // Only the sender has Start Scan; a receiver can also scan, with "Scan a QR" under
+        // "Set up a shared wallet", and must not get Start Scan back when that scan ends.
+        startScanBtn.style.display = isSender ? "inline-block" : "none";
         startScanBtn.disabled = false;
         startScanBtn.textContent = "Start Scan";
+        if (typeof updateHandshakeUI === 'function') updateHandshakeUI();
       }
       if (stopScanBtn) stopScanBtn.style.display = "none";
+      scanTarget = 'relay';
       
       if (!isCapturingSequence) {
         resetAnimatedQRState();
@@ -14024,6 +14729,12 @@ function extractPayload(type, rawCbor) {
         return;
       }
 
+      // A cosigner key or a finished wallet sent from "Set up a shared wallet". Only a
+      // message that parses and matches exactly counts; anything else is shown as text.
+      const walletMessage = msg.format === 'qr' ? walletParseMessage(text) : null;
+      if (walletMessage && walletMessage.kind === 'key') { walletReceiveKey(walletMessage); return; }
+      if (walletMessage && walletMessage.kind === 'wallet') { walletReceiveWallet(walletMessage); return; }
+
       // Stop any running animation timer and remove stale img before rendering new content.
       // Don't call stopAnimation() here — that hides the UI, which we're about to repopulate.
       if (animationInterval) {
@@ -14106,6 +14817,10 @@ function extractPayload(type, rawCbor) {
       // [TF2] Wire up the loop/fountain/BBQr format toggle to match what was just displayed.
       // (For a plain-text descriptor this also swaps the dense static QR for an animated UR.)
       initReceiverModes();
+
+      if (walletMessage && walletMessage.kind === 'rejected') {
+        showScanStatus(`⚠️ This looks like a ${walletMessage.claimed === 'wallet' ? 'finished wallet' : 'cosigner key'} from “Set up a shared wallet”, but it failed Keylay's checks, so it is shown as plain text. Don't use it; ask the sender to send it again.`, false, false);
+      }
     }
 
     function updateHandshakeUI() {
@@ -14128,6 +14843,7 @@ function extractPayload(type, rawCbor) {
           scanStatus.style.display = 'none';
         }
       }
+      if (typeof walletUpdateSendButtons === 'function') walletUpdateSendButtons();
     }
 
     // Clear all scanned/received data state and hide every data-dependent control and
@@ -14178,9 +14894,875 @@ function extractPayload(type, rawCbor) {
       // Sender file upload panel — only visible to sender
       const senderFileControls = document.getElementById("senderFileControls");
       if (senderFileControls) senderFileControls.style.display = isSender ? "flex" : "none";
+      const genericSendHint = document.getElementById("genericSendHint");
+      if (genericSendHint) genericSendHint.style.display = isSender ? "block" : "none";
 
       // Receiver data controls — always hidden until data arrives
       if (receiverControls) receiverControls.style.display = "none";
+    }
+
+    // Opens the camera and reads QR codes until one completes. What happens to the result
+    // depends on scanTarget: Start Scan relays it; "Scan a QR" under Set up a shared
+    // wallet reads it as a key export. (Moved out of the Start Scan handler unchanged.)
+    async function beginCameraScan() {
+      if (DEBUG) console.log('🎬 STARTING SCAN...');
+      
+      if (animationInterval) {
+        clearInterval(animationInterval);
+        animationInterval = null;
+      }
+      
+      resetAnimatedQRState();
+      
+      scanStatus.style.display = "none";
+      video.style.display = "block";
+      startScanBtn.style.display = "none";
+      stopScanBtn.style.display = "inline-block";
+      showScanStatus("📹 Point camera at QR code — hold it close and fill the screen. Animated codes capture one frame at a time and may take several seconds.", true, false);
+
+      scanTimeoutId = setTimeout(() => {
+        if (DEBUG) console.log('⏰ SCAN TIMEOUT');
+        if (bbqrFrames.size > 0 && bbqrFrames.size < bbqrTotalFrames) {
+          const missingStr = formatMissingFrames(bbqrFrames, bbqrTotalFrames);
+          showScanStatus(`⏰ Timeout — got ${bbqrFrames.size}/${bbqrTotalFrames} BBQR frames. Missing: ${missingStr}. Try again.`, false, true);
+        } else if (urDecoder) {
+          // An incomplete UR animation can never be decoded by a signing device, so
+          // nothing is relayed; say what was missing, as for BBQr.
+          const recovered = urPiecesRecovered();
+          const missingStr = formatMissingFrames(recovered, urTotalFrames, 1);
+          showScanStatus(`⏰ Timeout — got ${recovered.size}/${urTotalFrames} UR pieces. Missing: ${missingStr}. Try again.`, false, true);
+          resetURCapture();
+        } else {
+          showScanStatus(`⏰ Scan timeout`, false, true);
+        }
+        stopScanning();
+      }, SCAN_TIMEOUT_MS);
+
+      try {
+        let stream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+        } catch (envError) {
+          console.warn('⚠️ Rear camera unavailable, trying any camera:', envError.message);
+          stream = await navigator.mediaDevices.getUserMedia({ video: true });
+        }
+        currentStream = stream;
+        video.srcObject = stream;
+        video.style.display = "block";
+
+        let statusInterval = setInterval(() => {
+          if (!currentStream) { clearInterval(statusInterval); return; }
+          showScanStatus(`📹 Point camera at QR code — hold it close and fill the screen. Animated codes capture one frame at a time and may take several seconds.`, true, false);
+        }, 1500);
+
+        // Pre-allocate a single canvas for the scan loop; resize only when camera
+        // dimensions change. Avoids creating a new HTMLCanvasElement every frame.
+        // 1280px cap: leaves 720p cameras untouched. 640px was too aggressive —
+        // Coldcard QR codes are small on screen (~1px/module at 640px → unreadable).
+        const scanCanvas = document.createElement("canvas");
+        const scanCtx = scanCanvas.getContext("2d");
+        let scanW = 0, scanH = 0;
+
+        const scanLoop = () => {
+          try {
+            if (!currentStream) {
+              clearInterval(statusInterval);
+              return;
+            }
+
+            if (video.readyState >= video.HAVE_CURRENT_DATA) {
+              const rawW = video.videoWidth || 640;
+              const rawH = video.videoHeight || 480;
+              // Cap to 1280px on the longest side — jsQR work scales with pixel count.
+              const scale = Math.min(1, MAX_SCAN_RESOLUTION / Math.max(rawW, rawH));
+              const vw = Math.round(rawW * scale);
+              const vh = Math.round(rawH * scale);
+
+              // Resize the reused canvas only when dimensions change
+              if (scanW !== vw || scanH !== vh) {
+                scanCanvas.width = vw;
+                scanCanvas.height = vh;
+                scanW = vw; scanH = vh;
+              }
+              scanCtx.drawImage(video, 0, 0, vw, vh);
+              const imageData = scanCtx.getImageData(0, 0, vw, vh);
+
+              const codeData = jsQR(imageData.data, vw, vh);
+
+              if (codeData) {
+                clearInterval(statusInterval);
+                const scannedText = codeData.data.trim();
+                if (DEBUG) console.log('🎉 QR DETECTED:', scannedText.substring(0, 50));
+
+                if (isAnimatedQRFormat(scannedText)) {
+                  handleAnimatedQRScan(scannedText).then(result => {
+                    if (result === false) {
+                      return;
+                    }
+                    // When actively collecting BBQR frames use a tighter loop (30ms)
+                    // so we don't miss fast-animating Coldcard frames. Idle: 80ms.
+                    setTimeout(scanLoop, bbqrFrames.size > 0 ? ACTIVE_SCAN_DELAY_MS : IDLE_SCAN_DELAY_MS);
+                  }).catch(err => {
+                    console.error('❌ handleAnimatedQRScan error:', err);
+                    showScanStatus(`❌ Scan error: ${err.message} — retrying`, false, false);
+                    setTimeout(scanLoop, bbqrFrames.size > 0 ? ACTIVE_SCAN_DELAY_MS : IDLE_SCAN_DELAY_MS);
+                  });
+                  return;
+                } else {
+                  handleRegularQRScan(scannedText);
+                  return;
+                }
+              }
+            }
+
+            // No QR found — throttle to ~12fps idle, faster during active BBQR capture.
+            setTimeout(scanLoop, bbqrFrames.size > 0 ? ACTIVE_SCAN_DELAY_MS : IDLE_SCAN_DELAY_MS);
+          } catch (error) {
+            console.error('💥 SCAN LOOP ERROR:', error);
+            showScanStatus(`❌ Scanning error: ${error.message}`, false, false);
+            setTimeout(scanLoop, 100);
+          }
+        };
+
+        // Start scan loop once video is ready
+        let loopStarted = false;
+        const startLoop = () => {
+          if (!loopStarted) { loopStarted = true; requestAnimationFrame(scanLoop); }
+        };
+        video.oncanplay = startLoop;
+        video.play()
+          .then(startLoop)
+          .catch(playErr => {
+            console.error('❌ video.play() rejected:', playErr);
+            showScanStatus(`❌ Camera preview failed: ${playErr.message}`, false, false);
+            stopScanning();
+          });
+
+      } catch (error) {
+        console.error("Camera access error:", error);
+        showScanStatus("❌ Could not access camera.", false, true);
+        stopScanning();
+      }
+    }
+
+    // ============================================
+    // SET UP A SHARED WALLET (issue #7)
+    // ============================================
+    // Collects cosigner keys (pasted, scanned, or uploaded), builds a native-segwit
+    // multisig wallet with window.KeylayWallet (tools/wallet-setup.mjs), and sends keys
+    // and the finished wallet to the peer. Only public keys pass through here, and no
+    // addresses are computed: each person registers the wallet on their own device and
+    // the group compares the whole first receive address read from the device screens.
+    //
+    // Messages: the kind ("key" or "wallet") travels INSIDE the encrypted text as a small
+    // JSON wrapper. The outer `format` stays 'qr', as for any text, so the relay cannot
+    // tell what is being sent. A received message counts as a key or a wallet only when
+    // it parses and matches exactly (walletParseMessage); anything else is generic text.
+    //   {"keylay":"key","v":1,"key":"[fp/path]xpub","label":"…","byHand":true}
+    //   {"keylay":"wallet","v":1,"descriptor":"wsh(sortedmulti(…))#…","policy":"2 of 3","name":"…"}
+    //
+    // The collected keys live in this tab's memory only: leaving a session and joining
+    // the next keeps them; "Start over" or closing the tab clears them.
+
+    const WALLET_MAX_INPUT = 200000;     // characters; real key exports are a few hundred
+    const WALLET_LABEL_MAX = 40;         // characters of a cosigner's label
+    const WALLET_MESSAGE_MAX = 20000;    // a 15-key wallet message is about 2,000 characters
+    const walletState = {
+      keys: [],             // { key, label, source: 'mine'|'received', byHand, loaded }
+      pending: null,        // the export being read: { result, key, label, origin }
+      built: null,          // buildWallet() result; cleared whenever the list or settings change
+      received: null,       // a finished wallet received from the peer (buildWallet() result)
+      sentKeys: new Set(),  // publicKeyHex of keys this tab sent with "Send my key"
+    };
+    let walletQrTimer = null;
+
+    // Small DOM helper: every piece of received or typed text goes in as a text node,
+    // never as HTML.
+    function wEl(tag, props, children) {
+      const node = document.createElement(tag);
+      if (props) {
+        for (const [k, v] of Object.entries(props)) {
+          if (k === 'class') node.className = v;
+          else if (k === 'text') node.textContent = v;
+          else if (k === 'onclick') node.addEventListener('click', v);
+          else if (k === 'style') node.style.cssText = v;
+          else node.setAttribute(k, v);
+        }
+      }
+      for (const c of [].concat(children || [])) {
+        if (c === null || c === undefined || c === false) continue;
+        node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+      }
+      return node;
+    }
+    function wButton(text, cls, onclick, id) {
+      const b = wEl('button', { class: 'btn ' + cls, text, onclick });
+      if (id) b.id = id;
+      return b;
+    }
+    function wMsg(el, text, kind) {
+      if (!el) return;
+      el.textContent = text || '';
+      el.className = 'wallet-msg' + (text ? ' wallet-msg-' + (kind || 'info') : '');
+    }
+    const walletShortKey = xpub => xpub.length > 24 ? `${xpub.slice(0, 12)}…${xpub.slice(-8)}` : xpub;
+    const walletNetworkName = n => (n === 'test' ? 'testnet' : 'mainnet');
+    const walletFileSlug = name => (name || 'keylay-wallet').replace(/\s+/g, '-');
+
+    // ---------- sending: who may send right now ----------
+
+    function walletCanSend() {
+      return handshakeState === 'ACTIVE' && isSender && !!ws && ws.readyState === WebSocket.OPEN;
+    }
+    function walletSendHint() {
+      if (handshakeState !== 'ACTIVE') return 'To send this, wait until your cosigner has joined this session.';
+      if (!isSender) return 'To send this, press Claim Sender Role above.';
+      return '';
+    }
+    // Shows each send button only when sending is possible, and says why when it isn't.
+    // Called from updateRoleUI, updateHandshakeUI, and whenever a card is drawn.
+    function walletUpdateSendButtons() {
+      const can = walletCanSend();
+      document.querySelectorAll('[data-wallet-send]').forEach(b => { b.style.display = can ? 'inline-block' : 'none'; });
+      const hint = can ? '' : walletSendHint();
+      document.querySelectorAll('.wallet-send-hint').forEach(h => { h.textContent = hint; h.style.display = hint ? 'block' : 'none'; });
+    }
+
+    // ---------- reading a key export ----------
+
+    // Turn pasted text, a scanned QR, or a file's contents into the text readKeyExport reads.
+    // Animated UR (e.g. SeedSigner's crypto-account) and BBQr (Coldcard) are decoded first.
+    async function walletExportText(raw) {
+      const text = String(raw || '').replace(/^\uFEFF/, '').trim();
+      if (!text) throw new Error('Nothing to read. Paste, scan, or upload a key export.');
+      if (text.length > WALLET_MAX_INPUT) throw new Error('This is far longer than any key export. Paste or upload just the key export.');
+      if (/^ur:/i.test(text)) {
+        const d = decodeURText(text);
+        if (d && d.kind === 'text') return d.text;
+        throw new Error("Keylay couldn't read this UR code as a key export. Export the key for a multisig wallet as a file or a single QR instead.");
+      }
+      if (/^b\$/i.test(text)) {
+        const bytes = await decodeBBQRToBytes(text);
+        return new TextDecoder().decode(bytes);
+      }
+      return text;
+    }
+
+    async function walletReadInput(raw, origin) {
+      walletStopQr();
+      let text;
+      try {
+        text = await walletExportText(raw);
+      } catch (e) {
+        walletState.pending = { result: { choice: 'none', message: e.message, candidates: [] }, key: null, label: '', origin };
+        walletRenderOutcome();
+        return;
+      }
+      let result;
+      try {
+        result = KeylayWallet.readKeyExport(text);
+      } catch (e) {
+        result = { choice: 'none', message: `Keylay couldn't read this export: ${e.message}`, candidates: [] };
+      }
+      walletState.pending = { result, key: result.choice === 'auto' ? result.key : null, label: '', origin };
+      walletRenderOutcome();
+    }
+
+    // Called by the scanner when "Scan a QR" in this panel started the scan.
+    function walletTakeScan(dataStr) {
+      const panel = document.getElementById('walletSetup');
+      if (panel) panel.open = true;
+      showScanStatus('✓ QR read. Check the key under “Set up a shared wallet”.', true, true);
+      walletReadInput(dataStr, 'a scanned QR').then(() => {
+        const out = document.getElementById('walletOutcome');
+        if (out && out.scrollIntoView) out.scrollIntoView({ block: 'nearest' });
+      });
+    }
+
+    function walletKeyDetails(key) {
+      return wEl('div', null, [
+        wEl('div', { class: 'wallet-key-title', text: KeylayWallet.describeKey(key) }),
+        wEl('div', { class: 'wallet-mono', text: `Fingerprint ${key.fingerprint} · path m/${key.path}` }),
+        wEl('div', { class: 'wallet-mono', text: `Key ${walletShortKey(key.xpub)}` }),
+      ]);
+    }
+    function walletNotes(notes) {
+      return (notes || []).map(n => wEl('div', { class: 'wallet-msg wallet-msg-info', text: n }));
+    }
+
+    // Draws the result of reading an export: one key (with Send / Keep), a choice of
+    // keys, the fingerprint/account fields, or the module's message unchanged.
+    function walletRenderOutcome() {
+      const out = document.getElementById('walletOutcome');
+      if (!out) return;
+      out.textContent = '';
+      const p = walletState.pending;
+      if (!p) return;
+      const r = p.result;
+      if (p.origin) out.appendChild(wEl('div', { class: 'wallet-note', text: `Read from ${p.origin}.` }));
+
+      if (p.key) {
+        const k = p.key;
+        const inList = walletState.keys.some(e => e.key.publicKeyHex === k.publicKeyHex);
+        const labelInput = wEl('input', { type: 'text', class: 'wallet-input', id: 'walletKeyLabel', maxlength: String(WALLET_LABEL_MAX), placeholder: 'e.g. Alice', autocomplete: 'off' });
+        labelInput.value = p.label || '';
+        labelInput.addEventListener('input', () => { p.label = labelInput.value; });
+        const status = wEl('div', { class: 'wallet-msg', id: 'walletKeyStatus' });
+        const keepBtn = wButton(inList ? 'In this tab’s list' : 'Keep this key here', 'btn-secondary', walletKeepKey, 'walletKeepBtn');
+        if (inList) keepBtn.disabled = true;
+        const sendBtn = wButton('Send my key', 'btn-primary', walletSendKey, 'walletSendKeyBtn');
+        sendBtn.setAttribute('data-wallet-send', '');
+        out.appendChild(wEl('div', { class: 'wallet-key', id: 'walletKeyCard' }, [
+          walletKeyDetails(k),
+          k.enteredByHand ? wEl('span', { class: 'wallet-tag wallet-tag-warn', text: 'entered by hand' }) : null,
+          walletState.sentKeys.has(k.publicKeyHex) ? wEl('span', { class: 'wallet-tag', text: 'sent from this tab' }) : null,
+          ...walletNotes(k.notes),
+          wEl('div', { class: 'wallet-row' }, [wEl('label', { for: 'walletKeyLabel', text: 'Label (optional)' }), labelInput]),
+          wEl('div', { class: 'wallet-row' }, [sendBtn, keepBtn, wButton('Clear', 'btn-secondary', walletClearIntake)]),
+          wEl('div', { class: 'wallet-note wallet-send-hint' }),
+          wEl('p', { class: 'wallet-note', text: 'Send my key: sends this one key to your cosigner. Keep this key here: adds it to the list below without sending it (the builder needs this for their own key).' }),
+          status,
+        ]));
+        walletUpdateSendButtons();
+        return;
+      }
+
+      if (r.choice === 'pick') {
+        const n = r.candidates.length;
+        out.appendChild(wEl('div', { class: 'wallet-key', id: 'walletPickCard' }, [
+          wEl('div', { class: 'wallet-key-title', text: `This export holds ${n} keys. Which one is yours?` }),
+          wEl('p', { class: 'wallet-help', text: 'Match the fingerprint your device or wallet shows for your key. There is no default.' }),
+          wEl('div', { class: 'wallet-row' }, r.candidates.map(c =>
+            wButton(KeylayWallet.describeKey(c), 'btn-secondary', () => { p.key = c; walletRenderOutcome(); }))),
+          wEl('p', { class: 'wallet-note', text: 'If someone handed you this file, ask them which fingerprint is theirs. Only the key you pick is kept or sent.' }),
+        ]));
+        return;
+      }
+
+      if (r.choice === 'complete') {
+        const needs = r.partial.needs;
+        const fpInput = wEl('input', { type: 'text', class: 'wallet-input', id: 'walletFingerprintInput', maxlength: '8', placeholder: '8 characters, e.g. 73c5da0a', autocomplete: 'off', spellcheck: 'false' });
+        const acctInput = wEl('input', { type: 'number', class: 'wallet-input', id: 'walletAccountInput', min: '0', step: '1', value: '0', style: 'width:6em' });
+        const err = wEl('div', { class: 'wallet-msg', id: 'walletCompleteError' });
+        const use = () => {
+          const account = needs.includes('account') ? Number(acctInput.value) : 0;
+          try {
+            p.key = KeylayWallet.completeKey(r.partial, { fingerprint: fpInput.value.trim(), account });
+            walletRenderOutcome();
+          } catch (e) { wMsg(err, e.message, 'error'); }
+        };
+        out.appendChild(wEl('div', { class: 'wallet-key', id: 'walletCompleteCard' }, [
+          wEl('p', { class: 'wallet-help', text: r.message }),
+          needs.includes('fingerprint') ? wEl('div', { class: 'wallet-row' }, [wEl('label', { for: 'walletFingerprintInput', text: 'Master fingerprint' }), fpInput]) : null,
+          needs.includes('account') ? wEl('div', { class: 'wallet-row' }, [wEl('label', { for: 'walletAccountInput', text: 'Account number' }), acctInput]) : null,
+          wEl('div', { class: 'wallet-row' }, [wButton('Use this key', 'btn-primary', use, 'walletUseKeyBtn')]),
+          err,
+        ]));
+        return;
+      }
+
+      // 'none': the module's message, unchanged.
+      out.appendChild(wEl('div', { class: 'wallet-msg wallet-msg-error', id: 'walletNoneMessage', text: r.message || 'No multisig key found in this export.' }));
+    }
+
+    function walletClearIntake() {
+      walletState.pending = null;
+      const input = document.getElementById('walletInput');
+      if (input) input.value = '';
+      walletRenderOutcome();
+    }
+
+    // ---------- the list of keys ----------
+
+    function walletAddToList(key, label, source, byHand, loaded) {
+      if (walletState.keys.some(e => e.key.publicKeyHex === key.publicKeyHex)) return false;
+      walletState.keys.push({ key, label: cleanPeerLabel(label, WALLET_LABEL_MAX), source, byHand: !!byHand, loaded: !!loaded });
+      walletInvalidateBuilt();
+      return true;
+    }
+
+    function walletKeepKey() {
+      const p = walletState.pending;
+      if (!p || !p.key) return;
+      const added = walletAddToList(p.key, p.label || '', 'mine', p.key.enteredByHand);
+      walletRenderList();
+      walletRenderOutcome();
+      wMsg(document.getElementById('walletKeyStatus'),
+        added ? `✓ Kept in this tab’s list (${KeylayWallet.describeKey(p.key)}).` : 'This key is already in this tab’s list.',
+        added ? 'ok' : 'info');
+    }
+
+    async function walletSendKey() {
+      const p = walletState.pending;
+      if (!p || !p.key) return;
+      const status = document.getElementById('walletKeyStatus');
+      const label = cleanPeerLabel(p.label || '', WALLET_LABEL_MAX);
+      const message = { keylay: 'key', v: 1, key: p.key.expression };
+      if (label) message.label = label;
+      if (p.key.enteredByHand) message.byHand = true;
+      try {
+        await sendEncrypted(JSON.stringify(message), 'qr');
+      } catch (e) {
+        wMsg(status, `❌ Not sent: ${e.message}`, 'error');
+        return;
+      }
+      walletState.sentKeys.add(p.key.publicKeyHex);
+      wMsg(status, `✓ Sent your key (${KeylayWallet.describeKey(p.key)}), encrypted. It appears in your cosigner's list under “Set up a shared wallet”.`, 'ok');
+    }
+
+    function walletSourceText(entry) {
+      const from = entry.source === 'received' ? 'received from your cosigner' : 'kept in this tab';
+      return entry.loaded ? `${from} · loaded from a saved file` : from;
+    }
+
+    function walletRenderList() {
+      const list = document.getElementById('walletKeyList');
+      const count = document.getElementById('walletKeyCount');
+      const sel = document.getElementById('walletThreshold');
+      if (!list || !sel) return;
+      list.textContent = '';
+      const n = walletState.keys.length;
+      if (count) count.textContent = n ? `(${n})` : '';
+      if (!n) list.appendChild(wEl('p', { class: 'wallet-note', text: 'No keys yet. Keep your own key here and ask each cosigner to send theirs.' }));
+      walletState.keys.forEach((entry, i) => {
+        list.appendChild(wEl('div', { class: 'wallet-key', 'data-fingerprint': entry.key.fingerprint }, [
+          walletKeyDetails(entry.key),
+          entry.label ? wEl('div', null, ['Label: ', wEl('span', { class: 'wallet-label', text: `“${entry.label}”` })]) : null,
+          wEl('div', null, [
+            wEl('span', { class: 'wallet-tag', text: walletSourceText(entry) }),
+            entry.byHand ? wEl('span', { class: 'wallet-tag wallet-tag-warn', text: 'entered by hand' }) : null,
+          ]),
+          ...walletNotes(entry.key.notes),
+          wEl('div', { class: 'wallet-row' }, [wButton('Remove', 'btn-secondary', () => {
+            walletState.keys.splice(i, 1);
+            walletInvalidateBuilt();
+            walletRenderList();
+            walletRenderOutcome();
+          })]),
+        ]));
+      });
+
+      // Threshold: 2..n, keeping the person's choice while it is still valid.
+      const previous = Number(sel.value);
+      sel.textContent = '';
+      if (n < 2) {
+        sel.appendChild(wEl('option', { value: '', text: '—' }));
+        sel.disabled = true;
+      } else {
+        sel.disabled = false;
+        const fallback = Math.floor(n / 2) + 1;
+        const chosen = previous >= 2 && previous <= n ? previous : fallback;
+        for (let m = 2; m <= n; m++) {
+          const opt = wEl('option', { value: String(m), text: `${m} of ${n}` });
+          if (m === chosen) opt.selected = true;
+          sel.appendChild(opt);
+        }
+      }
+      const name = document.getElementById('walletName');
+      if (name) name.placeholder = n >= 2 ? `Keylay ${sel.value}of${n}` : 'Keylay 2of3';
+    }
+
+    function walletInvalidateBuilt() {
+      if (!walletState.built) return;
+      walletState.built = null;
+      walletRenderBuilt();
+    }
+
+    // ---------- building ----------
+
+    function walletBuild() {
+      const errEl = document.getElementById('walletBuildError');
+      wMsg(errEl, '');
+      const keys = walletState.keys.map(e => e.key);
+      const threshold = Number(document.getElementById('walletThreshold').value) || 2;
+      const name = document.getElementById('walletName').value;
+      try {
+        walletState.built = KeylayWallet.buildWallet({ keys, threshold, name });
+      } catch (e) {
+        walletState.built = null;
+        wMsg(errEl, e.message, 'error');
+      }
+      walletRenderBuilt();
+      if (walletState.built) {
+        const card = document.getElementById('walletBuilt');
+        if (card && card.scrollIntoView) card.scrollIntoView({ block: 'nearest' });
+      }
+    }
+
+    async function walletSendWallet() {
+      const w = walletState.built;
+      const status = document.getElementById('walletBuiltStatus');
+      if (!w) return;
+      const message = { keylay: 'wallet', v: 1, descriptor: w.descriptor, policy: w.policy, name: w.name };
+      try {
+        await sendEncrypted(JSON.stringify(message), 'qr');
+      } catch (e) {
+        wMsg(status, `❌ Not sent: ${e.message}`, 'error');
+        return;
+      }
+      wMsg(status, `✓ Sent the finished wallet (${w.name}, ${w.policy}), encrypted. Send it to each cosigner; you can send it again in each session.`, 'ok');
+    }
+
+    function walletSafetyBlock() {
+      return wEl('div', { class: 'wallet-safety' }, [
+        wEl('strong', { text: 'Before anyone sends money to this wallet:' }),
+        wEl('ol', null, [
+          wEl('li', { text: 'Register it on every signing device and in every wallet that will use it.' }),
+          wEl('li', { text: 'On your own device, check that your key’s fingerprint is in it.' }),
+          wEl('li', { text: 'Compare the whole first receive address on every device, character by character. A photo of each device’s screen sent to the group works. Checking only the start and end is not enough.' }),
+          wEl('li', { text: 'Send a small amount, then spend it with each signer before putting in more.' }),
+        ]),
+        wEl('p', { text: 'If you shared a key from a throwaway wallet (BlueWallet), back up that key’s recovery words before deleting anything, and keep the throwaway wallet until the real one is tested.' }),
+      ]);
+    }
+
+    // The outputs, in the order the design fixes: the one-line descriptor first (Sparrow,
+    // BlueWallet, Coldcard, and Nunchuk import it), then Coldcard's setup file. The
+    // two-line receive/change pair is never offered (BlueWallet counts every key twice,
+    // and Coldcard fails the checksum).
+    function walletOutputs(w, idPrefix) {
+      const slug = walletFileSlug(w.name);
+      const area = wEl('textarea', { class: 'wallet-out', id: `${idPrefix}Descriptor`, readonly: '', spellcheck: 'false' });
+      area.value = w.descriptor;
+      const copyBtn = wButton('Copy', 'btn-secondary', () => {
+        navigator.clipboard.writeText(w.descriptor).then(
+          () => { copyBtn.textContent = 'Copied'; setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1500); },
+          () => { area.select(); });
+      });
+      const qrAnchor = wEl('div');
+      return wEl('div', null, [
+        wEl('h4', { text: '1. Wallet descriptor (one line)' }),
+        wEl('p', { class: 'wallet-help', text: 'Import this into Sparrow, BlueWallet, Coldcard, or Nunchuk.' }),
+        area,
+        wEl('div', { class: 'wallet-row' }, [
+          copyBtn,
+          wButton('Download (.txt)', 'btn-secondary', () => saveToFile(w.descriptor + '\n', `${slug}-descriptor.txt`), `${idPrefix}DownloadDescriptor`),
+          wButton('Show as animated QR (UR)', 'btn-secondary', () => walletShowUR(w.descriptor, qrAnchor), `${idPrefix}ShowUR`),
+          wButton('Show as BBQr (Coldcard)', 'btn-secondary', () => walletShowBBQr(w.descriptor, qrAnchor), `${idPrefix}ShowBBQr`),
+        ]),
+        qrAnchor,
+        wEl('h4', { text: '2. Coldcard setup file' }),
+        wEl('p', { class: 'wallet-help', text: 'Coldcard imports this from its SD card; Sparrow and BlueWallet read it too.' }),
+        wEl('div', { class: 'wallet-row' }, [
+          wButton('Download Coldcard file', 'btn-secondary', () => saveToFile(w.coldcardSetupFile, `${slug}-coldcard.txt`), `${idPrefix}DownloadColdcard`),
+        ]),
+      ]);
+    }
+
+    function walletFingerprintList(w, labelFor) {
+      return wEl('ul', { class: 'wallet-fingerprints' }, w.keys.map(k => {
+        const label = labelFor ? labelFor(k) : '';
+        return wEl('li', { class: 'wallet-mono' }, [`${k.fingerprint} · m/${k.path}`, label ? ` · “${label}”` : '']);
+      }));
+    }
+
+    function walletRenderBuilt() {
+      const card = document.getElementById('walletBuilt');
+      if (!card) return;
+      walletStopQr();
+      card.textContent = '';
+      const w = walletState.built;
+      if (!w) { card.style.display = 'none'; return; }
+      card.style.display = 'block';
+      const labelFor = k => { const e = walletState.keys.find(x => x.key.publicKeyHex === k.publicKeyHex); return e ? e.label : ''; };
+      const sendBtn = wButton('Send the finished wallet', 'btn-primary', walletSendWallet, 'walletSendWalletBtn');
+      sendBtn.setAttribute('data-wallet-send', '');
+      card.appendChild(wEl('div', null, [
+        wEl('h4', { text: `Wallet built: ${w.name} · ${w.policy} · ${walletNetworkName(w.network)}` }),
+        wEl('p', { class: 'wallet-help', text: 'You pressed Build, so you are this wallet’s coordinator: send it to every cosigner. Keys, sorted as in the descriptor:' }),
+        walletFingerprintList(w, labelFor),
+        ...w.keys.flatMap(k => walletNotes(k.notes.filter(n => /more than one key/.test(n)))),
+        walletSafetyBlock(),
+        walletOutputs(w, 'walletBuilt'),
+        wEl('h4', { text: '3. Send it to your cosigners' }),
+        wEl('div', { class: 'wallet-row' }, [sendBtn]),
+        wEl('div', { class: 'wallet-note wallet-send-hint' }),
+        wEl('div', { class: 'wallet-msg', id: 'walletBuiltStatus' }),
+      ]));
+      walletUpdateSendButtons();
+    }
+
+    // ---------- receiving ----------
+
+    // Classify a received text message. Returns null for anything that is not a Keylay
+    // key or wallet message (shown as generic text, as before), { kind: 'key' | 'wallet' }
+    // for one that parses and matches exactly, or { kind: 'rejected' } for one that claims
+    // to be a key or wallet but fails the checks (also shown as generic text, with a warning).
+    function walletParseMessage(text) {
+      if (typeof text !== 'string' || text.length > WALLET_MESSAGE_MAX || !text.startsWith('{"keylay"')) return null;
+      let m;
+      try { m = JSON.parse(text); } catch { return null; }
+      if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
+      if (m.keylay !== 'key' && m.keylay !== 'wallet') return null;
+      const rejected = { kind: 'rejected', claimed: m.keylay };
+      const fields = Object.keys(m);
+      try {
+        if (m.v !== 1) return rejected;
+        if (m.keylay === 'key') {
+          const allowed = ['keylay', 'v', 'key', 'label', 'byHand'];
+          if (!fields.every(f => allowed.includes(f))) return rejected;
+          if (typeof m.key !== 'string') return rejected;
+          if (m.label !== undefined && typeof m.label !== 'string') return rejected;
+          if (m.byHand !== undefined && m.byHand !== true) return rejected;
+          const r = KeylayWallet.readKeyExport(m.key);
+          if (r.choice !== 'auto' || r.key.expression !== m.key) return rejected;
+          return { kind: 'key', key: r.key, label: cleanPeerLabel(m.label || '', WALLET_LABEL_MAX), byHand: m.byHand === true };
+        }
+        const allowed = ['keylay', 'v', 'descriptor', 'policy', 'name'];
+        if (fields.length !== allowed.length || !fields.every(f => allowed.includes(f))) return rejected;
+        if (![m.descriptor, m.policy, m.name].every(s => typeof s === 'string')) return rejected;
+        const t = m.descriptor.match(/^wsh\(sortedmulti\((\d{1,2}),/);
+        if (!t) return rejected;
+        const r = KeylayWallet.readKeyExport(m.descriptor);
+        if (r.choice !== 'pick') return rejected;
+        // Consistency check: rebuild the wallet from the keys in the descriptor. The
+        // rebuilt descriptor, policy, and name must equal what arrived, byte for byte.
+        const rebuilt = KeylayWallet.buildWallet({ keys: r.candidates, threshold: Number(t[1]), name: m.name });
+        if (rebuilt.descriptor !== m.descriptor || rebuilt.policy !== m.policy || rebuilt.name !== m.name) return rejected;
+        return { kind: 'wallet', wallet: rebuilt };
+      } catch (e) {
+        return rejected;
+      }
+    }
+
+    function walletOpenPanel() {
+      const panel = document.getElementById('walletSetup');
+      if (panel) panel.open = true;
+    }
+
+    function walletReceiveKey(parsed) {
+      walletOpenPanel();
+      const added = walletAddToList(parsed.key, parsed.label, 'received', parsed.byHand);
+      walletRenderList();
+      walletRenderOutcome();
+      const what = KeylayWallet.describeKey(parsed.key);
+      wMsg(document.getElementById('walletListStatus'),
+        added ? `✓ Received a cosigner key: ${what}.` : `Received ${what} again; it is already in the list.`, added ? 'ok' : 'info');
+      showScanStatus(added
+        ? `✓ Received a cosigner key (${what}). It is in the list under “Set up a shared wallet”.`
+        : `Received a cosigner key that is already in your list (${what}).`, true, false);
+    }
+
+    function walletReceiveWallet(parsed) {
+      walletOpenPanel();
+      walletState.received = parsed.wallet;
+      walletRenderReceived();
+      showScanStatus(`✓ Received the finished wallet (${parsed.wallet.name}, ${parsed.wallet.policy}). It is under “Set up a shared wallet”: check it on your own device before anyone sends money to it.`, true, false);
+      const card = document.getElementById('walletReceived');
+      if (card && card.scrollIntoView) card.scrollIntoView({ block: 'nearest' });
+    }
+
+    function walletRenderReceived() {
+      const card = document.getElementById('walletReceived');
+      if (!card) return;
+      walletStopQr();
+      card.textContent = '';
+      const w = walletState.received;
+      if (!w) { card.style.display = 'none'; return; }
+      card.style.display = 'block';
+
+      // A tab that kept or sent this person's own key can catch one mistake early: the
+      // wallet doesn't contain it. Their own device is still the check that counts.
+      const own = new Set([...walletState.sentKeys, ...walletState.keys.filter(e => e.source === 'mine').map(e => e.key.publicKeyHex)]);
+      const ownInWallet = w.keys.filter(k => own.has(k.publicKeyHex));
+      let ownNote = null;
+      if (own.size && !ownInWallet.length) {
+        ownNote = wEl('div', { class: 'wallet-msg wallet-msg-error', id: 'walletOwnKeyMissing', text: 'None of the keys you sent or kept in this tab is in this wallet. Don’t use it until the builder explains why.' });
+      } else if (ownInWallet.length) {
+        ownNote = wEl('div', { class: 'wallet-msg wallet-msg-info', text: `The key you sent or kept in this tab (${ownInWallet.map(k => k.fingerprint).join(', ')}) is in this wallet. Still check on your own device.` });
+      }
+      card.appendChild(wEl('div', null, [
+        wEl('h4', { text: `Finished wallet received from your cosigner: ${w.name} · ${w.policy} · ${walletNetworkName(w.network)}` }),
+        wEl('p', { class: 'wallet-help', text: 'Fingerprints of the keys in it:' }),
+        walletFingerprintList(w),
+        wEl('p', { class: 'wallet-key-title', text: 'Check that your fingerprint is in it on your own device.' }),
+        ownNote,
+        walletSafetyBlock(),
+        walletOutputs(w, 'walletReceived'),
+        wEl('div', { class: 'wallet-row' }, [wButton('Close', 'btn-secondary', () => { walletState.received = null; walletRenderReceived(); })]),
+      ]));
+    }
+
+    // ---------- QR display for the descriptor ----------
+
+    function walletStopQr() {
+      if (walletQrTimer) { clearInterval(walletQrTimer); walletQrTimer = null; }
+      const box = document.getElementById('walletQr');
+      if (box) box.style.display = 'none';
+    }
+
+    function walletShowFrames(frames, caption, anchor) {
+      walletStopQr();
+      const box = document.getElementById('walletQr');
+      const img = document.getElementById('walletQrImg');
+      const cap = document.getElementById('walletQrCaption');
+      if (!box || !img || !frames.length) return;
+      if (anchor && anchor.appendChild) anchor.appendChild(box);
+      box.style.display = 'block';
+      const longest = frames.reduce((a, b) => (a.length >= b.length ? a : b));
+      let version;
+      try { version = QRCode.create(longest, { errorCorrectionLevel: 'M' }).version; } catch (e) { /* let each frame size itself */ }
+      let i = 0, rendering = false;
+      const show = () => {
+        if (rendering) return;
+        rendering = true;
+        const idx = i;
+        i = (i + 1) % frames.length;
+        const opts = { errorCorrectionLevel: 'M', width: 500, margin: 2 };
+        if (version) opts.version = version;
+        QRCode.toDataURL(frames[idx], opts, (err, url) => {
+          rendering = false;
+          if (err) { cap.textContent = `QR error: ${err.message}`; return; }
+          img.src = url;
+          cap.textContent = frames.length > 1 ? `${caption} Frame ${idx + 1} of ${frames.length}.` : caption;
+        });
+      };
+      show();
+      if (frames.length > 1) walletQrTimer = setInterval(show, UR_DISPLAY_INTERVAL_MS);
+    }
+
+    function walletShowUR(descriptor, anchor) {
+      try {
+        const cbor = KeylayUR.cborText(descriptor);
+        const enc = new KeylayUR.UREncoder('output-descriptor', cbor, 200, 0);
+        const frames = [];
+        for (let i = 0; i < Math.max(1, enc.fragmentsLength); i++) frames.push(enc.nextPart());
+        const dec = new KeylayUR.URDecoder();
+        for (const f of frames) { if (dec.isComplete()) break; dec.receivePart(f); }
+        const back = dec.isSuccess() ? KeylayUR.extractPayload('output-descriptor', dec.resultRawCBOR()) : null;
+        if (!back || back.kind !== 'text' || back.text !== descriptor) throw new Error('the UR frames did not decode back to the descriptor');
+        walletShowFrames(frames, 'Animated QR (UR): scan it with Sparrow, BlueWallet, Nunchuk, Keystone, Passport, Jade, or SeedSigner.', anchor);
+      } catch (e) {
+        showScanStatus(`❌ Could not show the UR code: ${e.message}`, false, false);
+      }
+    }
+
+    async function walletShowBBQr(descriptor, anchor) {
+      try {
+        const bytes = new TextEncoder().encode(descriptor);
+        const frames = await encodeToBBQR(bytes, 'U');
+        const back = new TextDecoder().decode(await decodeBBQRToBytes(frames.join('\n')));
+        if (back !== descriptor) throw new Error('the BBQr frames did not decode back to the descriptor');
+        walletShowFrames(frames, 'Animated QR (BBQr): scan it with Coldcard.', anchor);
+      } catch (e) {
+        showScanStatus(`❌ Could not show the BBQr code: ${e.message}`, false, false);
+      }
+    }
+
+    // ---------- saving and loading the list ----------
+
+    function walletSaveKeys() {
+      const status = document.getElementById('walletListStatus');
+      if (!walletState.keys.length) { wMsg(status, 'There are no keys to save yet.', 'info'); return; }
+      const file = {
+        keylay: 'wallet-keys',
+        v: 1,
+        note: 'Public keys only, but this file shows who cosigns with whom. Keep it private.',
+        saved: new Date().toISOString(),
+        threshold: Number(document.getElementById('walletThreshold').value) || null,
+        name: document.getElementById('walletName').value || '',
+        keys: walletState.keys.map(e => {
+          const k = { key: e.key.expression, source: e.source };
+          if (e.label) k.label = e.label;
+          if (e.byHand) k.byHand = true;
+          return k;
+        }),
+      };
+      const date = new Date().toISOString().slice(0, 10);
+      saveToFile(JSON.stringify(file, null, 2) + '\n', `keylay-wallet-keys-${date}.json`, 'application/json');
+      wMsg(status, `✓ Saved ${walletState.keys.length} key(s) to a file. Load it back with “Load saved keys”.`, 'ok');
+    }
+
+    function walletLoadKeys(text) {
+      const status = document.getElementById('walletListStatus');
+      let data;
+      try { data = JSON.parse(String(text).replace(/^\uFEFF/, '')); } catch { data = null; }
+      if (!data || data.keylay !== 'wallet-keys' || data.v !== 1 || !Array.isArray(data.keys)) {
+        wMsg(status, 'This is not a file saved with “Save keys collected so far”.', 'error');
+        return;
+      }
+      let added = 0, already = 0;
+      const problems = [];
+      data.keys.slice(0, 20).forEach((entry, i) => {
+        const r = entry && typeof entry.key === 'string' ? KeylayWallet.readKeyExport(entry.key) : null;
+        if (!r || r.choice !== 'auto' || r.key.expression !== entry.key) { problems.push(`Key ${i + 1} could not be read.`); return; }
+        const source = entry.source === 'received' ? 'received' : 'mine';
+        const label = typeof entry.label === 'string' ? entry.label : '';
+        if (walletAddToList(r.key, label, source, entry.byHand === true, true)) added++; else already++;
+      });
+      const name = document.getElementById('walletName');
+      if (name && !name.value && typeof data.name === 'string') name.value = data.name.slice(0, 20);
+      walletRenderList();
+      const sel = document.getElementById('walletThreshold');
+      if (sel && Number.isInteger(data.threshold) && [...sel.options].some(o => Number(o.value) === data.threshold)) {
+        sel.value = String(data.threshold);
+        walletRenderList();
+      }
+      walletRenderOutcome();
+      const parts = [`Loaded ${added} key(s)`];
+      if (already) parts.push(`${already} already in the list`);
+      wMsg(status, `${parts.join('; ')}.${problems.length ? ' ' + problems.join(' ') : ''}`, problems.length ? 'error' : 'ok');
+    }
+
+    function walletStartOver() {
+      const anything = walletState.keys.length || walletState.built || walletState.received || walletState.pending;
+      if (anything && !window.confirm('Start over? This clears every key in this tab’s list, the built wallet, and any wallet you received. Save the keys first if you still need them.')) return;
+      walletState.keys = [];
+      walletState.pending = null;
+      walletState.built = null;
+      walletState.received = null;
+      walletState.sentKeys = new Set();
+      const input = document.getElementById('walletInput');
+      if (input) input.value = '';
+      const name = document.getElementById('walletName');
+      if (name) name.value = '';
+      wMsg(document.getElementById('walletBuildError'), '');
+      wMsg(document.getElementById('walletListStatus'), '');
+      walletRenderOutcome();
+      walletRenderList();
+      walletRenderBuilt();
+      walletRenderReceived();
+    }
+
+    // ---------- wiring ----------
+
+    function initWalletSetup() {
+      const byId = id => document.getElementById(id);
+      if (!byId('walletSetup') || !window.KeylayWallet) return;
+      byId('walletReadBtn').addEventListener('click', () => walletReadInput(byId('walletInput').value, 'the pasted text'));
+      byId('walletScanBtn').addEventListener('click', () => {
+        if (currentStream) stopScanning();
+        scanTarget = 'wallet';
+        beginCameraScan();
+        if (video && video.scrollIntoView) video.scrollIntoView({ block: 'nearest' });
+      });
+      byId('walletFileInput').addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!file) return;
+        const origin = `the file ${cleanPeerLabel(file.name, 60) || '(unnamed)'}`;
+        if (file.size > WALLET_MAX_INPUT) {
+          walletState.pending = { result: { choice: 'none', message: 'This file is far larger than any key export. Upload just the key export.', candidates: [] }, key: null, label: '', origin };
+          walletRenderOutcome();
+          return;
+        }
+        walletReadInput(await file.text(), origin);
+      });
+      byId('walletLoadInput').addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!file) return;
+        if (file.size > WALLET_MAX_INPUT) { wMsg(byId('walletListStatus'), 'This file is too large to be a saved key list.', 'error'); return; }
+        walletLoadKeys(await file.text());
+      });
+      byId('walletBuildBtn').addEventListener('click', walletBuild);
+      byId('walletSaveBtn').addEventListener('click', walletSaveKeys);
+      byId('walletStartOverBtn').addEventListener('click', walletStartOver);
+      byId('walletQrStopBtn').addEventListener('click', walletStopQr);
+      byId('walletThreshold').addEventListener('change', () => { walletInvalidateBuilt(); walletRenderList(); });
+      byId('walletName').addEventListener('input', walletInvalidateBuilt);
+      walletRenderList();
+      walletUpdateSendButtons();
     }
 
     // ============================================
@@ -14303,146 +15885,12 @@ function extractPayload(type, rawCbor) {
       };
 
       // Scan button handlers
-      startScanBtn.onclick = async () => {
-        if (DEBUG) console.log('🎬 STARTING SCAN...');
-        
-        if (animationInterval) {
-          clearInterval(animationInterval);
-          animationInterval = null;
-        }
-        
-        resetAnimatedQRState();
-        
-        scanStatus.style.display = "none";
-        video.style.display = "block";
-        startScanBtn.style.display = "none";
-        stopScanBtn.style.display = "inline-block";
-        showScanStatus("📹 Point camera at QR code — hold it close and fill the screen. Animated codes capture one frame at a time and may take several seconds.", true, false);
-
-        scanTimeoutId = setTimeout(() => {
-          if (DEBUG) console.log('⏰ SCAN TIMEOUT');
-          if (bbqrFrames.size > 0 && bbqrFrames.size < bbqrTotalFrames) {
-            const missingStr = formatMissingFrames(bbqrFrames, bbqrTotalFrames);
-            showScanStatus(`⏰ Timeout — got ${bbqrFrames.size}/${bbqrTotalFrames} BBQR frames. Missing: ${missingStr}. Try again.`, false, true);
-          } else if (urDecoder) {
-            // An incomplete UR animation can never be decoded by a signing device, so
-            // nothing is relayed; say what was missing, as for BBQr.
-            const recovered = urPiecesRecovered();
-            const missingStr = formatMissingFrames(recovered, urTotalFrames, 1);
-            showScanStatus(`⏰ Timeout — got ${recovered.size}/${urTotalFrames} UR pieces. Missing: ${missingStr}. Try again.`, false, true);
-            resetURCapture();
-          } else {
-            showScanStatus(`⏰ Scan timeout`, false, true);
-          }
-          stopScanning();
-        }, SCAN_TIMEOUT_MS);
-
-        try {
-          let stream;
-          try {
-            stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-          } catch (envError) {
-            console.warn('⚠️ Rear camera unavailable, trying any camera:', envError.message);
-            stream = await navigator.mediaDevices.getUserMedia({ video: true });
-          }
-          currentStream = stream;
-          video.srcObject = stream;
-          video.style.display = "block";
-
-          let statusInterval = setInterval(() => {
-            if (!currentStream) { clearInterval(statusInterval); return; }
-            showScanStatus(`📹 Point camera at QR code — hold it close and fill the screen. Animated codes capture one frame at a time and may take several seconds.`, true, false);
-          }, 1500);
-
-          // Pre-allocate a single canvas for the scan loop; resize only when camera
-          // dimensions change. Avoids creating a new HTMLCanvasElement every frame.
-          // 1280px cap: leaves 720p cameras untouched. 640px was too aggressive —
-          // Coldcard QR codes are small on screen (~1px/module at 640px → unreadable).
-          const scanCanvas = document.createElement("canvas");
-          const scanCtx = scanCanvas.getContext("2d");
-          let scanW = 0, scanH = 0;
-
-          const scanLoop = () => {
-            try {
-              if (!currentStream) {
-                clearInterval(statusInterval);
-                return;
-              }
-
-              if (video.readyState >= video.HAVE_CURRENT_DATA) {
-                const rawW = video.videoWidth || 640;
-                const rawH = video.videoHeight || 480;
-                // Cap to 1280px on the longest side — jsQR work scales with pixel count.
-                const scale = Math.min(1, MAX_SCAN_RESOLUTION / Math.max(rawW, rawH));
-                const vw = Math.round(rawW * scale);
-                const vh = Math.round(rawH * scale);
-
-                // Resize the reused canvas only when dimensions change
-                if (scanW !== vw || scanH !== vh) {
-                  scanCanvas.width = vw;
-                  scanCanvas.height = vh;
-                  scanW = vw; scanH = vh;
-                }
-                scanCtx.drawImage(video, 0, 0, vw, vh);
-                const imageData = scanCtx.getImageData(0, 0, vw, vh);
-
-                const codeData = jsQR(imageData.data, vw, vh);
-
-                if (codeData) {
-                  clearInterval(statusInterval);
-                  const scannedText = codeData.data.trim();
-                  if (DEBUG) console.log('🎉 QR DETECTED:', scannedText.substring(0, 50));
-
-                  if (isAnimatedQRFormat(scannedText)) {
-                    handleAnimatedQRScan(scannedText).then(result => {
-                      if (result === false) {
-                        return;
-                      }
-                      // When actively collecting BBQR frames use a tighter loop (30ms)
-                      // so we don't miss fast-animating Coldcard frames. Idle: 80ms.
-                      setTimeout(scanLoop, bbqrFrames.size > 0 ? ACTIVE_SCAN_DELAY_MS : IDLE_SCAN_DELAY_MS);
-                    }).catch(err => {
-                      console.error('❌ handleAnimatedQRScan error:', err);
-                      showScanStatus(`❌ Scan error: ${err.message} — retrying`, false, false);
-                      setTimeout(scanLoop, bbqrFrames.size > 0 ? ACTIVE_SCAN_DELAY_MS : IDLE_SCAN_DELAY_MS);
-                    });
-                    return;
-                  } else {
-                    handleRegularQRScan(scannedText);
-                    return;
-                  }
-                }
-              }
-
-              // No QR found — throttle to ~12fps idle, faster during active BBQR capture.
-              setTimeout(scanLoop, bbqrFrames.size > 0 ? ACTIVE_SCAN_DELAY_MS : IDLE_SCAN_DELAY_MS);
-            } catch (error) {
-              console.error('💥 SCAN LOOP ERROR:', error);
-              showScanStatus(`❌ Scanning error: ${error.message}`, false, false);
-              setTimeout(scanLoop, 100);
-            }
-          };
-
-          // Start scan loop once video is ready
-          let loopStarted = false;
-          const startLoop = () => {
-            if (!loopStarted) { loopStarted = true; requestAnimationFrame(scanLoop); }
-          };
-          video.oncanplay = startLoop;
-          video.play()
-            .then(startLoop)
-            .catch(playErr => {
-              console.error('❌ video.play() rejected:', playErr);
-              showScanStatus(`❌ Camera preview failed: ${playErr.message}`, false, false);
-              stopScanning();
-            });
-
-        } catch (error) {
-          console.error("Camera access error:", error);
-          showScanStatus("❌ Could not access camera.", false, true);
-          stopScanning();
-        }
+      startScanBtn.onclick = () => {
+        if (currentStream) stopScanning();
+        scanTarget = 'relay';
+        beginCameraScan();
       };
+      initWalletSetup();
 
       stopScanBtn.onclick = () => {
         stopScanning();

@@ -26,6 +26,12 @@ jobs:
       - name: Inlined UR codec matches tools/ur-native.mjs
         run: node tools/verify-ur-sync.mjs
 
+      - name: Inlined wallet-setup module matches tools/wallet-setup.mjs
+        run: node tools/verify-wallet-sync.mjs
+
+      - name: Wallet setup (key exports and descriptor building)
+        run: node tools/wallet-setup-test.mjs
+
       - name: Protocol v2 crypto
         run: node tools/v2-crypto-test.mjs
 
