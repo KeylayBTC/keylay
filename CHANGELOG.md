@@ -6,6 +6,66 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
+## [0.10.0] — Unreleased
+
+Set up a shared wallet (#7). No protocol change: 0.10.0 and 0.9.x clients still connect
+to each other, but a 0.9.x client shows the new key and wallet messages as plain text
+(see "Older clients" below).
+
+### Added
+
+- **Set up a shared wallet.** A new section under the relay controls collects each
+  cosigner's key and builds a native-segwit multisig wallet (`wsh(sortedmulti(...))`,
+  2 to 15 keys, mainnet or testnet) without hand-editing text.
+  - **Reads keys as wallets export them**, pasted, scanned (animated UR and BBQr
+    included), or uploaded: Coldcard's multisig xpub file, Sparrow's key Export…,
+    Nunchuk's multisig key export, SeedSigner's static and animated xpub QR, BlueWallet's
+    shared vault key, BSMS files, descriptors, and plain `[fingerprint/path]xpub` lines.
+    Zpub, Vpub, and similar labels are converted to xpub or tpub.
+  - **The person who made an export settles it before it travels.** An export holding
+    several keys (a whole wallet's descriptor, for example) asks "Which one is yours?",
+    with no default. A key without its fingerprint or path (Sparrow's xpub QR) asks for
+    the master fingerprint and account number, and the key is marked "entered by hand".
+    A single-signature, nested-segwit, or Taproot key is refused with a plain message
+    saying what to export instead.
+  - **Three ways to send.** "Send my key" sends exactly one key. "Send the finished
+    wallet" sends the descriptor, policy, and name. Everything else goes through the
+    existing relay (Start Scan and Upload File), unchanged.
+  - **Builds** the one-line descriptor (`/<0;1>/*`), which Sparrow, BlueWallet,
+    Coldcard, and Nunchuk import, and Coldcard's setup file. The descriptor can be shown
+    as an animated UR or BBQr code, copied, or downloaded. The two-line receive/change
+    form is never offered: BlueWallet counts every key twice and Coldcard fails its
+    checksum.
+  - **Receiving.** A received key is added to the list, marked "received from your
+    cosigner". A received wallet shows its policy, name, and every fingerprint, with the
+    same display and download buttons. Keylay rebuilds the received wallet from its own
+    keys; if the result differs from what arrived by a single character, it is refused.
+  - **Keeps the list across sessions.** A session holds two people, so a 2-of-3 takes
+    more than one. The keys collected so far stay in the tab when you leave and join the
+    next session; "Save keys collected so far" downloads them to a file you can load
+    back. "Start over" or closing the tab clears them.
+  - **No addresses in the browser.** The page shows, on the build screen and on every
+    received wallet, the checks to do before funding: register the wallet on every
+    device, check your own fingerprint is in it, compare the **whole** first receive
+    address on every device's screen, and make a small test spend with each signer.
+    Comparing only the start and end of the address is not enough (see `security.md`).
+
+### Older clients
+
+- Key and wallet messages travel inside the encryption as a short JSON wrapper, with the
+  same outer label as any text, so the relay cannot tell what is being sent. A 0.9.x
+  client shows them as plain text. Everyone on app.keylay.org gets 0.10.0 at once; if you
+  host Keylay yourself, update every copy your cosigners use.
+
+### Development
+
+- `tools/wallet-setup.mjs` is inlined in `index.html` as `window.KeylayWallet`, the same
+  way as the UR codec. `tools/verify-wallet-sync.mjs` checks the two copies match; CI
+  runs it and `tools/wallet-setup-test.mjs` (72 tests).
+- `tests/wallet-setup.spec.js`: 12 end-to-end tests with two browsers in one session.
+- The camera loop moved, unchanged, from the Start Scan handler into `beginCameraScan()`
+  so both scan buttons share it.
+
 ## [0.9.3] — 2026-12-17
 
 Client fixes, the three open client findings from the October 2026 external report

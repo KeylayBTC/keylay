@@ -16,6 +16,10 @@ Keylay solves the coordination layer without compromising the air gap.
 
 ## Primary Workflow: Remote Multisig Setup
 
+**Set up a shared wallet (v0.10.0).** Keylay can now build the wallet itself. In a session, each cosigner opens "Set up a shared wallet", pastes, scans, or uploads the key their device exports for a multisig wallet, and presses "Send my key". The builder keeps their own key with "Keep this key here", collects the others (a session holds two people, so the list stays in the tab between sessions and can be saved to a file), presses "Build the wallet", and sends the finished wallet to each cosigner with "Send the finished wallet". Every cosigner then registers the wallet on their own signing device, checks that their key is in it, and compares the **whole** first receive address on every device's screen before anyone sends money to it. Keylay computes no addresses itself. Native-segwit multisig (`wsh(sortedmulti(...))`), 2 to 15 keys. Guide: [keylay.org/guide-shared-wallet.html](https://keylay.org/guide-shared-wallet.html).
+
+The same setup also works with coordinator software building the wallet, using Keylay only to relay QR codes:
+
 **Step 1 — Share xpub with coordinator**
 
 The co-signer's cold wallet displays an xpub or key info as an animated QR sequence. The co-signer opens Keylay, clicks Start Scan, and scans it. The data is encrypted within the local browser and relayed to the coordinator's browser, which re-renders the QR frames. The coordinator scans those frames into their coordinator software on their laptop or cold wallet (or downloads and transfers via SD card) and imports the key.
@@ -34,6 +38,7 @@ No payload data touches the relay server in readable form at any point.
 
 | Workflow | How |
 |---|---|
+| Build a multisig wallet from cosigners' keys | Set up a shared wallet → each cosigner presses "Send my key" → builder presses "Build the wallet" → "Send the finished wallet" to each cosigner |
 | Share xpub → remote coordinator | Scan cold wallet's animated QR → relayed → coordinator scans from browser |
 | Receive wallet descriptor from remote coordinator | Coordinator scans descriptor QR → relayed → co-signer's cold wallet scans from browser |
 | Send PSBT to remote Coldcard | Upload `.psbt` → relayed → remote clicks "Show as QR" → Coldcard scans BBQR |
@@ -132,17 +137,16 @@ A summary of [PLANNED_FEATURES.md](PLANNED_FEATURES.md), which has the reasoning
 
 Near-term:
 
-- [ ] Set up a shared wallet without hand-editing — read each cosigner's key export in whatever form their device or wallet produces, build the wallet file coordinators and signing devices import, and keep "send my key" and "send the finished wallet" as separate steps ([#7](https://github.com/KeylayBTC/keylay/issues/7))
 - [ ] The findings still open from the October 2026 external report (E4, E8, and part of E9 — see the security page)
 - [ ] Comparison-code pairing — a short code both people compare to confirm they reached each other (challenge/response pairing), checked out-of-band before any transfer
-- [ ] More wallet guides — step-by-step setup and signing flows for major wallet and coordinator combinations (Sparrow + Coldcard Q guide available)
+- [ ] More wallet guides — step-by-step setup and signing flows for major wallet and coordinator combinations (Sparrow + Coldcard Q and shared-wallet setup guides available)
 - [ ] Connection quality indicator and receiver count display
 - [ ] Timed capture mode — capture every frame of a fountain-coded QR sequence (BC-UR2 sends more frames than the minimum needed), for exact reproduction workflows
 
 Next:
 
 - [ ] Nostr transport — Nostr relays become the primary channel with WebSocket as fallback. Nostr is still relayed, not peer-to-peer: it removes dependence on a single relay operator, but the relays still see connection metadata
-- [ ] Multi-party sessions — more than two participants, with a declared signer count and slot-based key collection, enabling in-browser descriptor assembly without separate per-signer sessions
+- [ ] Multi-party sessions — more than two participants, with a declared signer count and slot-based key collection, so a whole wallet can be set up in one session (v0.10.0 builds the wallet in the browser, but each session still holds two people)
 
 Longer-term:
 

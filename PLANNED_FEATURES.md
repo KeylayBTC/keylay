@@ -10,13 +10,11 @@ The plan is grouped as **Near-term** (the next client release and work already u
 
 ## Near-term
 
-**Set up a shared wallet without hand-editing.** Today, building a multisig wallet from several people's keys means collecting each key in whatever form that person's device or wallet exports it, then editing text by hand into the single line (an output descriptor) that coordinators and signing devices import. Every wallet exports keys differently: some give the full key origin (fingerprint and derivation path), some give a bare extended public key, and some share a key only inside a whole multisig wallet. Keylay will read each of these forms, ask for anything missing, refuse keys of the wrong kind with a plain explanation, and build the wallet line and a Coldcard-style setup file. Sending will offer three separate actions: "Send my key", "Send the finished wallet", and "Send something else", so a key on its way to the person building the wallet is never confused with the finished wallet coming back. Tracked in [#7](https://github.com/KeylayBTC/keylay/issues/7); the key-reading code and its tests are on the `wallet-setup` branch.
-
 **Remaining findings from the October 2026 external report.** E4, E8, and the rest of E9 are listed under *Security hardening* below.
 
 **Comparison-code pairing.** A short code both people compare to confirm they reached each other (challenge/response pairing), checked out-of-band before any transfer, reducing reliance on channel-code secrecy alone. The app does not have this yet.
 
-**More wallet guides.** Step-by-step setup and signing flows for major wallet and coordinator combinations, building on the existing Sparrow + Coldcard Q guide.
+**More wallet guides.** Step-by-step setup and signing flows for major wallet and coordinator combinations, building on the existing Sparrow + Coldcard Q guide and the shared-wallet guide.
 
 **Timed capture mode for fountain-coded QR sequences.** BC-UR2 fountain codes emit more frames than the minimum needed for reconstruction. Today Keylay stops as soon as the message is complete; a capture-all-frames mode (time-boxed, with a manual stop) would support exact reproduction workflows.
 
@@ -37,7 +35,7 @@ Also open, outside the client: **E4 (medium, deployment)** — behind a reverse 
 
 *Design constraint, stated up front:* NIP-04 is deprecated, and NIP-44's standard key exchange uses persistent Nostr identity keys. Adopting either as-is would silently break Keylay's forward-secrecy model, which depends on ephemeral per-session X25519 keys. The Nostr transport will therefore carry Keylay's own ephemeral handshake inside event payloads, using Nostr only as a dumb transport — not adopt NIP-44 key exchange.
 
-**Multi-party sessions.** Sessions with more than two participants: a declared signer count and numbered slots — each participant submits cosigner data to a slot, enabling in-browser descriptor assembly without separate per-signer sessions.
+**Multi-party sessions.** Sessions with more than two participants: a declared signer count and numbered slots — each participant submits cosigner data to a slot, so a whole wallet can be set up in one session instead of one session per cosigner (v0.10.0 builds the wallet in the browser, but a session still holds two people).
 
 ## Longer-term
 
@@ -61,6 +59,7 @@ Smaller items, unscheduled: adjustable QR animation speed; sharing a channel via
 
 ## Recently completed
 
+- Set up a shared wallet (v0.10.0): Keylay reads each cosigner's key in whatever form their wallet or device exports it, asks the person who made an export to pick or complete their key before it is sent, refuses the wrong kind of key with a plain explanation, and builds the one-line wallet descriptor and a Coldcard setup file. "Send my key" and "Send the finished wallet" are separate from the generic relay. No addresses are computed in the browser: each cosigner checks the wallet on their own device and the group compares the whole first receive address ([#7](https://github.com/KeylayBTC/keylay/issues/7))
 - Client security fixes (v0.9.3): the three client findings E5–E7 from the October 2026 external report — incoming messages are handled one at a time, so a replay can no longer slip past the counter (E5); a received binary file must be a PSBT and is saved under a name Keylay chooses (E6); the QR decoder bounds every declared length, nesting depth, and animated-QR size (E7)
 - Animated QR codes from SeedSigner and other devices that keep sending fountain frames now read reliably (v0.9.3)
 - Self-hosting: the page's security policy now allows a local relay at `ws://localhost:8080` (v0.9.3, contributed); `npm test` and continuous integration across Chromium, Firefox, and WebKit (contributed)
@@ -77,4 +76,4 @@ Smaller items, unscheduled: adjustable QR animation speed; sharing a channel via
 
 ---
 
-*Last updated: 2026-12-13*
+*Last updated: 2026-12-17*

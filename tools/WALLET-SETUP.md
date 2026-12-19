@@ -2,14 +2,19 @@
 
 `wallet-setup.mjs` turns cosigner key exports, in whatever format each wallet or device
 produces, into one multisig wallet descriptor and the files wallets import. It is
-**Keylay's own code** and is not yet wired into `index.html`. It will be inlined the same
-way as the UR codec (see `UR-CODEC.md`): wrap it in an IIFE (a function that runs
-immediately and hands back its public functions) as `window.KeylayWallet`, drop the ESM
-`export`, and replace the `import` line with
+**Keylay's own code**. Since v0.10.0 it is inlined in `index.html` the same way as the UR
+codec (see `UR-CODEC.md`): wrapped in an IIFE (a function that runs immediately and hands
+back its public functions) as `window.KeylayWallet`, with the ESM `export` turned into a
+`return`, and the `import` line replaced by
 
 ```js
 const { sha256, descriptorChecksum } = window.KeylayUR;
 ```
+
+`verify-wallet-sync.mjs` checks that the inlined block is this file, byte for byte apart
+from those two changes. After editing this file, paste it into `index.html` again the same
+way and run that check. The "Set up a shared wallet" screen in `index.html` is the only
+caller; `tests/wallet-setup.spec.js` tests it end to end.
 
 Only public keys pass through it. It sends nothing anywhere. **Test keys only in the
 fixtures; never fund a wallet built from them.**
@@ -93,6 +98,7 @@ left out. Devices show the addresses.
 
 ```bash
 node tools/wallet-setup-test.mjs     # expect: 72 passed, 0 failed
+node tools/verify-wallet-sync.mjs    # expect: PASS (index.html carries this exact code)
 ```
 
 No packages to install. Expected values come from outside this code: the MSP
@@ -110,5 +116,4 @@ exports built from those projects' source code. See `tests/fixtures/wallet-setup
   the fingerprint instead of using the account's fingerprint (this module then asks the
   owner). SeedSigner includes the fingerprint; other devices are unchecked. `crypto-hdkey`
   is not decoded.
-- Animated UR capture from SeedSigner needs the scanner fix on `main` (8c78c9e).
 - Nested segwit, Taproot, and more than 15 keys.
