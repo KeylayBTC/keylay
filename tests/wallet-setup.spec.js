@@ -50,7 +50,6 @@ async function twoPeers(browser, code) {
   const a = await ctxA.newPage();
   const b = await ctxB.newPage();
   await join(a, code);
-  await expect(a.locator('#roleStatus')).toHaveText('You are the Sender');
   await join(b, code);
   await handshakeDone(a);
   await handshakeDone(b);
@@ -58,7 +57,7 @@ async function twoPeers(browser, code) {
 }
 
 async function openPanel(page) {
-  if (!(await page.locator('#walletSetup').evaluate(d => d.open))) await page.click('#walletSetup > summary');
+  if (!(await page.locator('#walletSetup').isVisible())) await page.click('#chooseWalletBtn');
 }
 
 async function readKey(page, text) {
@@ -101,7 +100,9 @@ test.describe('Set up a shared wallet', () => {
     await a.click('#walletSendKeyBtn');
     await expect(a.locator('#walletKeyStatus')).toContainText('Sent your key');
 
-    await expect(b.locator('#walletSetup')).toHaveJSProperty('open', true);
+    // B never chose a tab: the arriving key opens Set up a shared wallet.
+    await expect(b.locator('#walletSetup')).toBeVisible();
+    await expect(b.locator('#chooseWalletBtn')).toHaveAttribute('aria-pressed', 'true');
     await expect(listItems(b)).toHaveCount(1);
     await expect(listItems(b)).toContainText('Device e71df599');
     await expect(listItems(b)).toContainText('received from your cosigner');
@@ -174,12 +175,16 @@ test.describe('Set up a shared wallet', () => {
     const page = await ctx.newPage();
     await join(page, 'playwright-wallet-choices');
 
-    await expect(page.locator('#walletSetup')).toHaveJSProperty('open', false);
+    await expect(page.locator('#walletSetup')).toBeHidden();
     await page.click('#chooseWalletBtn');
-    await expect(page.locator('#walletSetup')).toHaveJSProperty('open', true);
+    await expect(page.locator('#walletSetup')).toBeVisible();
+    await expect(page.locator('#relaySection')).toBeHidden();
     await expect(page.locator('#chooseWalletBtn')).toHaveClass(/is-active/);
+    // Only one "Set up a shared wallet" control: the choice itself.
+    await expect(page.getByText('Set up a shared wallet', { exact: true })).toHaveCount(1);
     await page.click('#chooseRelayBtn');
-    await expect(page.locator('#walletSetup')).toHaveJSProperty('open', false);
+    await expect(page.locator('#walletSetup')).toBeHidden();
+    await expect(page.locator('#relaySection')).toBeVisible();
     await expect(page.locator('#chooseRelayBtn')).toHaveClass(/is-active/);
     await page.click('#chooseWalletBtn');
 

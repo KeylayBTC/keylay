@@ -14,7 +14,7 @@ to each other, but a 0.9.x client shows the new key and wallet messages as plain
 
 ### Added
 
-- **Set up a shared wallet.** A new section under the relay controls collects each
+- **Set up a shared wallet.** A new section of the session screen collects each
   cosigner's key and builds a native-segwit multisig wallet (`wsh(sortedmulti(...))`,
   2 to 15 keys, mainnet or testnet) without hand-editing text.
   - **Reads keys as wallets export them**, pasted, scanned (animated UR and BBQr
@@ -30,11 +30,11 @@ to each other, but a 0.9.x client shows the new key and wallet messages as plain
     saying what to export instead.
   - **Three ways to send.** "Send my key" sends exactly one key. "Send the finished
     wallet" sends the descriptor, policy, and name. Either person in a session can use
-    both, without claiming the sender role. Everything else goes through the existing
-    relay (Start Scan and Upload File), unchanged; the sender role applies only there.
+    both. Everything else goes through the existing relay (Start Scan and Upload File).
   - **Two choices after joining.** "Set up a shared wallet" and "Sign or send something
-    else" at the top of the session screen. They only move you to the right part of the
-    page; nothing is hidden.
+    else" at the top of the session screen. Each shows its own part of the page and hides
+    the other; the camera, when on, shows above both. Anything that arrives from the other
+    person opens the part that shows it.
   - **A progress strip**: your key, cosigners' keys, build, send to each cosigner,
     everyone checks. It ticks off what this tab has done or received, and leaves
     "everyone checks" to the devices.
@@ -66,8 +66,19 @@ to each other, but a 0.9.x client shows the new key and wallet messages as plain
   client shows them as plain text. Everyone on app.keylay.org gets 0.10.0 at once; if you
   host Keylay yourself, update every copy your cosigners use.
 
+### Changed
+
+- **No more Sender and Receiver on the page.** Either person can send with Start Scan
+  or Upload File once both have joined. The "You are the Sender" line and the
+  Claim Sender Role button are gone. The relay still labels the two connections
+  internally; the page ignores the label. (Finding F-04 in `security.md`, that anyone in
+  a session can claim the label, no longer gives them anything.)
+
 ### Fixed
 
+- When the person who joined first left, the relay handed the sender label to the one
+  who stayed, and the page cleared what that person was looking at: a received QR or
+  file vanished. It now stays.
 - Start Scan now looks unavailable (faded, with a "not allowed" pointer) while you wait
   for the other person to join, and the waiting message says it will work once they are
   here. Before, it looked like a normal button and did nothing when pressed.
@@ -78,6 +89,8 @@ to each other, but a 0.9.x client shows the new key and wallet messages as plain
   way as the UR codec. `tools/verify-wallet-sync.mjs` checks the two copies match; CI
   runs it and `tools/wallet-setup-test.mjs` (72 tests).
 - `tests/wallet-setup.spec.js`: 13 end-to-end tests, most with two browsers in one session.
+  `tests/session.spec.js` checks that both people can send, that the two choices show
+  and hide their parts, and that received data survives the other person leaving.
 - The camera loop moved, unchanged, from the Start Scan handler into `beginCameraScan()`
   so both scan buttons share it.
 

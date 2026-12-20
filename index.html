@@ -345,22 +345,17 @@
     }
 
     /* ---- Set up a shared wallet ---- */
-    #genericSendHint { font-size: 13px; color: #666; max-width: 560px; margin: 6px auto 2px; }
+    #genericSendHint { font-size: 13px; color: #666; max-width: 560px; margin: 4px auto 10px; }
     #walletSetup {
       max-width: 640px;
-      margin: 28px auto 8px;
+      margin: 10px auto 8px;
       text-align: left;
       border: 1.5px solid #ddd;
       border-radius: 8px;
-      padding: 0 16px;
+      padding: 4px 16px 8px;
     }
-    #walletSetup > summary {
-      cursor: pointer;
-      font-weight: 700;
-      font-size: 17px;
-      padding: 14px 0;
-      color: #333;
-    }
+    #relaySection { margin-top: 14px; }
+    #cameraArea { text-align: center; }
     #walletSetup .btn { font-size: 14px; padding: 8px 14px; margin: 0; }
     #walletSetup label { font-size: 14px; }
     .wallet-card { border-top: 1px solid #e5e5e5; padding: 12px 0; }
@@ -410,7 +405,7 @@
       font: inherit;
     }
     .task-choice:hover { border-color: #F7931A; }
-    .task-choice.is-active { border-color: #F7931A; background: #fff7ed; }
+    .task-choice.is-active { border-color: #F7931A; background: #fff7ed; box-shadow: 0 0 0 1px #F7931A; }
     .task-choice-title { display: block; font-weight: 700; font-size: 16px; color: #333; }
     .task-choice-sub { display: block; font-size: 13px; color: #666; margin-top: 4px; }
 
@@ -541,7 +536,6 @@
         /* overridden inline by JS, but provide dark defaults */
       }
       #walletSetup { border-color: #444; }
-      #walletSetup > summary { color: #e5e5e5; }
       .wallet-card { border-top-color: #333; }
       .wallet-help, .wallet-note, #genericSendHint, #walletQrCaption { color: #aaa; }
       #walletInput, .wallet-input { background: #222; color: #e5e5e5; border-color: #555; }
@@ -596,8 +590,9 @@
     <div>Channel: <span id="currentCode"></span><button id="copyCodeBtn" title="Copy channel code" style="background:none;border:none;cursor:pointer;font-size:11px;margin-left:6px;padding:2px 6px;color:#888;font-variant:small-caps;letter-spacing:0.05em;">[copy]</button></div>
     <button id="leaveChannelBtn" class="btn btn-secondary" style="font-size: 12px; padding: 5px 10px;">Leave Channel</button>
     
+    <!-- Roles are not shown since 0.10.0: either person can scan, upload, and send. -->
     <div id="roleStatus" style="
-      display: inline-block;
+      display: none;
       margin: 1em auto 0.5em;
       padding: 6px 18px;
       border-radius: 4px;
@@ -611,67 +606,73 @@
     <div id="scanStatus" style="display:none; margin: 1em; padding: 1em; border-radius: 5px;"></div>
 
     <div id="taskChooser" class="task-chooser" role="group" aria-label="What are you doing in this session?">
-      <button id="chooseWalletBtn" class="task-choice" type="button">
+      <button id="chooseWalletBtn" class="task-choice" type="button" aria-pressed="false">
         <span class="task-choice-title">Set up a shared wallet</span>
         <span class="task-choice-sub">Collect cosigners' keys and build a multisig wallet</span>
       </button>
-      <button id="chooseRelayBtn" class="task-choice" type="button">
+      <button id="chooseRelayBtn" class="task-choice" type="button" aria-pressed="false">
         <span class="task-choice-title">Sign or send something else</span>
         <span class="task-choice-sub">Pass a PSBT, a descriptor, or any QR to the other person</span>
       </button>
     </div>
 
-    <p id="genericSendHint" style="display:none;">Send something else (a PSBT, a descriptor, any QR) with Start Scan or Upload File. Cosigner keys and finished wallets go through “Set up a shared wallet” below.</p>
-    <button id="startScanBtn" style="display:none;" class="btn btn-primary">Start Scan</button>
-    <button id="stopScanBtn" style="display:none;" class="btn btn-danger">Stop Scan</button>
-    <button id="claimSenderBtn" style="display:none;" class="btn btn-secondary">Claim Sender Role</button>
-
-    <!-- Sender File Controls -->
-    <div id="lastScannedType" style="display:none; font-size: 12px; color: #666; margin-bottom: 4px; font-family: monospace;"></div>
-    <div id="senderFileControls" style="display:none;">
-      <div class="file-input-wrapper">
-        <button class="btn btn-secondary">Upload File</button>
-        <input type="file" id="fileUploadInput" accept=".psbt,.bsms,.txn,.txt,.json,.ur,.bin">
-      </div>
-      <button id="showAsQRBtn" class="btn btn-secondary" style="display:none;" title="Animated QR in the BBQr format, which Coldcard reads.">Show as BBQr QR (Coldcard)</button>
-      <button id="showAsURBtn" class="btn btn-secondary" style="display:none;" title="Animated QR in the UR format, read by non-Coldcard air-gapped devices: Keystone, Passport, Jade, SeedSigner, and Sparrow.">Show as UR QR (most signers)</button>
-      <button id="saveScannedBtn" class="btn btn-primary" style="display:none;">Save Scanned Data</button>
+    <!-- The camera, shared by Start Scan and "Scan a QR" in Set up a shared wallet. -->
+    <div id="cameraArea">
+      <video id="video" muted playsinline autoplay style="display:none; width:100%; max-width:400px; border-radius:8px; margin-top:8px;"></video>
+      <button id="stopScanBtn" style="display:none;" class="btn btn-danger">Stop Scan</button>
     </div>
 
-    <video id="video" muted playsinline autoplay style="display:none; width:100%; max-width:400px; border-radius:8px; margin-top:8px;"></video>
+    <!-- "Sign or send something else": the relay. -->
+    <div id="relaySection" style="display:none;">
+      <p id="genericSendHint">Scan a QR to send it to the other person, or upload a file (a PSBT, a descriptor, anything). What the other person sends appears here. Cosigner keys and finished wallets go through “Set up a shared wallet”.</p>
+      <button id="startScanBtn" style="display:none;" class="btn btn-primary">Start Scan</button>
+      <button id="claimSenderBtn" style="display:none;" class="btn btn-secondary">Claim Sender Role</button>
 
-    <div id="qrBox">
-      <canvas id="qrCanvas"></canvas>
-      <div id="qrText"></div>
-      <div id="qrControls" style="display:none; margin-top: 10px;">
-        <button id="prevFrameBtn" class="btn btn-secondary">← Previous</button>
-        <button id="playPauseBtn" class="btn btn-secondary">⏸️ Pause</button>
-        <button id="nextFrameBtn" class="btn btn-secondary">Next →</button>
+      <!-- Sender File Controls -->
+      <div id="lastScannedType" style="display:none; font-size: 12px; color: #666; margin-bottom: 4px; font-family: monospace;"></div>
+      <div id="senderFileControls" style="display:none;">
+        <div class="file-input-wrapper">
+          <button class="btn btn-secondary">Upload File</button>
+          <input type="file" id="fileUploadInput" accept=".psbt,.bsms,.txn,.txt,.json,.ur,.bin">
+        </div>
+        <button id="showAsQRBtn" class="btn btn-secondary" style="display:none;" title="Animated QR in the BBQr format, which Coldcard reads.">Show as BBQr QR (Coldcard)</button>
+        <button id="showAsURBtn" class="btn btn-secondary" style="display:none;" title="Animated QR in the UR format, read by non-Coldcard air-gapped devices: Keystone, Passport, Jade, SeedSigner, and Sparrow.">Show as UR QR (most signers)</button>
+        <button id="saveScannedBtn" class="btn btn-primary" style="display:none;">Save Scanned Data</button>
       </div>
-      <div id="receiverControls" style="display:none; margin-top: 10px;">
-        <div id="receivedDataType" style="display:none; font-size: 12px; color: #666; margin-bottom: 4px; font-family: monospace;"></div>
-        <button id="stopAnimationBtn" class="btn btn-danger">Clear</button>
-        <button id="copyReceivedBtn" class="btn btn-secondary">Copy</button>
-        <button id="copyBase64Btn" class="btn btn-secondary" style="display:none;">Copy as base64</button>
-        <button id="showReceivedAsURBtn" class="btn btn-secondary" style="display:none;" title="Show the received data as an animated QR in the UR format. UR is read by Keystone, Passport, Jade, SeedSigner, and Sparrow, among others. Format and payload are independent — try whichever your device accepts.">Show as UR QR (most signers)</button>
-        <button id="showReceivedAsBBQRBtn" class="btn btn-secondary" style="display:none;" title="Show the received data as an animated QR in the BBQr format. BBQr is read by Coldcard and Sparrow, among others. Format and payload are independent — try whichever your device accepts.">Show as BBQr QR (Coldcard, Sparrow)</button>
-        <button id="downloadReceivedBtn" class="btn btn-primary">Download</button>
-        <div id="downloadNote" style="display:none; font-size:11px; color:#888; margin-top:4px;"></div>
-        <!-- [Phase A] Decoded view for TEXT setup artifacts (output descriptor): the
-             decoded string is shown here so the user can read it and selectively copy
-             the parts they need into a coordinator wallet. Binary artifacts (PSBT/tx)
-             are never rendered here — they get the notice + Download + Copy-as-base64. -->
-        <div id="decodedView" style="display:none; margin-top:8px;">
-          <div id="decodedHeader" style="font-size:11px; color:#666; margin-bottom:4px;">Decoded — select and copy the parts you need below, or use Download:</div>
-          <textarea id="decodedText" readonly spellcheck="false"
-            style="width:100%; min-height:90px; box-sizing:border-box; font-family:monospace; font-size:12px; white-space:pre; overflow:auto; resize:vertical; padding:6px; border:1px solid #ccc; border-radius:4px; background:#fafafa;"></textarea>
+
+
+      <div id="qrBox">
+        <canvas id="qrCanvas"></canvas>
+        <div id="qrText"></div>
+        <div id="qrControls" style="display:none; margin-top: 10px;">
+          <button id="prevFrameBtn" class="btn btn-secondary">← Previous</button>
+          <button id="playPauseBtn" class="btn btn-secondary">⏸️ Pause</button>
+          <button id="nextFrameBtn" class="btn btn-secondary">Next →</button>
+        </div>
+        <div id="receiverControls" style="display:none; margin-top: 10px;">
+          <div id="receivedDataType" style="display:none; font-size: 12px; color: #666; margin-bottom: 4px; font-family: monospace;"></div>
+          <button id="stopAnimationBtn" class="btn btn-danger">Clear</button>
+          <button id="copyReceivedBtn" class="btn btn-secondary">Copy</button>
+          <button id="copyBase64Btn" class="btn btn-secondary" style="display:none;">Copy as base64</button>
+          <button id="showReceivedAsURBtn" class="btn btn-secondary" style="display:none;" title="Show the received data as an animated QR in the UR format. UR is read by Keystone, Passport, Jade, SeedSigner, and Sparrow, among others. Format and payload are independent — try whichever your device accepts.">Show as UR QR (most signers)</button>
+          <button id="showReceivedAsBBQRBtn" class="btn btn-secondary" style="display:none;" title="Show the received data as an animated QR in the BBQr format. BBQr is read by Coldcard and Sparrow, among others. Format and payload are independent — try whichever your device accepts.">Show as BBQr QR (Coldcard, Sparrow)</button>
+          <button id="downloadReceivedBtn" class="btn btn-primary">Download</button>
+          <div id="downloadNote" style="display:none; font-size:11px; color:#888; margin-top:4px;"></div>
+          <!-- [Phase A] Decoded view for TEXT setup artifacts (output descriptor): the
+               decoded string is shown here so the user can read it and selectively copy
+               the parts they need into a coordinator wallet. Binary artifacts (PSBT/tx)
+               are never rendered here — they get the notice + Download + Copy-as-base64. -->
+          <div id="decodedView" style="display:none; margin-top:8px;">
+            <div id="decodedHeader" style="font-size:11px; color:#666; margin-bottom:4px;">Decoded — select and copy the parts you need below, or use Download:</div>
+            <textarea id="decodedText" readonly spellcheck="false"
+              style="width:100%; min-height:90px; box-sizing:border-box; font-family:monospace; font-size:12px; white-space:pre; overflow:auto; resize:vertical; padding:6px; border:1px solid #ccc; border-radius:4px; background:#fafafa;"></textarea>
+          </div>
         </div>
       </div>
     </div>
 
     <!-- Set up a shared wallet (issue #7). Built by the code under "SET UP A SHARED WALLET". -->
-    <details id="walletSetup">
-      <summary>Set up a shared wallet</summary>
+    <div id="walletSetup" style="display:none;">
       <p class="wallet-help">Collect each cosigner's key, build a native-segwit multisig wallet (2 to 15 keys), and send the finished wallet to every cosigner. Only public keys pass through here, and Keylay never shows addresses: each person checks the wallet on their own signing device.</p>
       <ol id="walletSteps" class="wallet-steps" aria-label="Progress">
         <li data-step="own"><span class="wallet-step-name">Your key</span><span class="wallet-step-note"></span></li>
@@ -740,7 +741,7 @@
         <div id="walletQrCaption"></div>
         <button id="walletQrStopBtn" class="btn btn-secondary">Hide QR</button>
       </div>
-    </details>
+    </div>
   </div>
 
   <!-- Save Format Dialog Modal -->
@@ -14531,9 +14532,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       }
       if (video) video.style.display = "none";
       if (startScanBtn) {
-        // Only the sender has Start Scan; a receiver can also scan, with "Scan a QR" under
-        // "Set up a shared wallet", and must not get Start Scan back when that scan ends.
-        startScanBtn.style.display = isSender ? "inline-block" : "none";
+        startScanBtn.style.display = "inline-block";
         startScanBtn.disabled = false;
         startScanBtn.textContent = "Start Scan";
         if (typeof updateHandshakeUI === 'function') updateHandshakeUI();
@@ -14708,12 +14707,19 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
 
         if (msg.type === "role") {
           if (DEBUG) console.log(`Role assigned: ${msg.role}`);
+          // The relay still assigns roles, but the page no longer shows or uses them:
+          // either person can scan, upload, and send. Reset the screen only when this
+          // connection is admitted (a join or a reconnect), not when the relay hands the
+          // role over because the other person left, which used to wipe what you were
+          // looking at.
+          const admittedNow = !admittedToSession || isReconnecting;
           isSender = msg.role === "sender";
           admittedToSession = true;
           lastRejectionMessage = '';
           // The relay accepted the join: only now is a reconnect complete.
           if (isReconnecting) cancelReconnect();
-          updateRoleUI();
+          if (admittedNow) updateRoleUI();
+          else updateHandshakeUI();
         }
 
         if (msg.type === "status") {
@@ -14816,6 +14822,8 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       const walletMessage = msg.format === 'qr' ? walletParseMessage(text) : null;
       if (walletMessage && walletMessage.kind === 'key') { walletReceiveKey(walletMessage); return; }
       if (walletMessage && walletMessage.kind === 'wallet') { walletReceiveWallet(walletMessage); return; }
+      // Anything else is shown in "Sign or send something else".
+      showTask('relay');
 
       // Stop any running animation timer and remove stale img before rendering new content.
       // Don't call stopAnimation() here — that hides the UI, which we're about to repopulate.
@@ -14918,7 +14926,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       if (scanStatus) {
         if (!active) {
           scanStatus.style.display = 'block';
-          scanStatus.textContent = '⏳ Waiting for the other person to join. Start Scan works once they are here. Until then you can upload a file to show as a QR for a local device, or add keys under “Set up a shared wallet”.';
+          scanStatus.textContent = '⏳ Waiting for the other person to join. Sending and Start Scan work once they are here. Until then you can add keys under “Set up a shared wallet”, or upload a file to show as a QR for a local device.';
           scanStatus.style.color = '#888';
         } else if (scanStatus.textContent.startsWith('⏳')) {
           scanStatus.textContent = '';
@@ -14959,28 +14967,26 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       if (scanStatus) { scanStatus.textContent = ''; scanStatus.style.display = 'none'; }
       clearDataUI();
 
-      // Role label
-      document.getElementById("roleStatus").textContent = isSender ? "You are the Sender" : "You are a Receiver";
-
-      // Scan buttons — only visible to sender; stopScanBtn always starts hidden
-      if (startScanBtn) startScanBtn.style.display = isSender ? "inline-block" : "none";
+      // No role label or role-dependent controls: either person can scan and upload.
+      if (startScanBtn) startScanBtn.style.display = "inline-block";
       if (stopScanBtn) stopScanBtn.style.display = "none";
 
       // Disable interactive controls until handshake completes
       updateHandshakeUI();
 
-      // Claim-sender button — only visible to receiver
+      // Claim Sender Role is no longer needed.
       const claimSenderBtn = document.getElementById("claimSenderBtn");
-      if (claimSenderBtn) claimSenderBtn.style.display = isSender ? "none" : "inline-block";
+      if (claimSenderBtn) claimSenderBtn.style.display = "none";
 
-      // Sender file upload panel — only visible to sender
+      // File upload — for either person
       const senderFileControls = document.getElementById("senderFileControls");
-      if (senderFileControls) senderFileControls.style.display = isSender ? "flex" : "none";
-      const genericSendHint = document.getElementById("genericSendHint");
-      if (genericSendHint) genericSendHint.style.display = isSender ? "block" : "none";
+      if (senderFileControls) senderFileControls.style.display = "flex";
 
       // Receiver data controls — always hidden until data arrives
       if (receiverControls) receiverControls.style.display = "none";
+
+      // Show the part of the page the person last chose (none on a first join).
+      showTask(currentTask);
     }
 
     // Opens the camera and reads QR codes until one completes. What happens to the result
@@ -15257,8 +15263,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
 
     // Called by the scanner when "Scan a QR" in this panel started the scan.
     function walletTakeScan(dataStr) {
-      const panel = document.getElementById('walletSetup');
-      if (panel) panel.open = true;
+      showTask('wallet');
       showScanStatus('✓ QR read. Check the key under “Set up a shared wallet”.', true, true);
       walletReadInput(dataStr, 'a scanned QR').then(() => {
         const out = document.getElementById('walletOutcome');
@@ -15657,8 +15662,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
     }
 
     function walletOpenPanel() {
-      const panel = document.getElementById('walletSetup');
-      if (panel) panel.open = true;
+      showTask('wallet');
     }
 
     function walletReceiveKey(parsed) {
@@ -15859,32 +15863,34 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
 
     // ---------- the two choices at the top of the session screen ----------
 
-    // Navigation only: nothing is hidden or switched off. "Set up a shared wallet" opens
-    // the panel; "Sign or send something else" folds it away and returns to the relay.
+    // The two choices work as tabs: each shows its part of the page and hides the other.
+    // None is chosen on a first join. The choice is kept for the life of the tab, and an
+    // incoming message switches to the part that shows it (a key or a wallet to "Set up a
+    // shared wallet", anything else to "Sign or send something else"). The camera sits
+    // outside both parts, so a scan in progress stays visible.
+    let currentTask = null;   // 'wallet', 'relay', or null
+
+    function showTask(task) {
+      currentTask = task === 'wallet' || task === 'relay' ? task : null;
+      const walletSec = document.getElementById('walletSetup');
+      const relaySec = document.getElementById('relaySection');
+      if (walletSec) walletSec.style.display = currentTask === 'wallet' ? 'block' : 'none';
+      if (relaySec) relaySec.style.display = currentTask === 'relay' ? 'block' : 'none';
+      for (const [id, which] of [['chooseWalletBtn', 'wallet'], ['chooseRelayBtn', 'relay']]) {
+        const b = document.getElementById(id);
+        if (!b) continue;
+        b.classList.toggle('is-active', currentTask === which);
+        b.setAttribute('aria-pressed', currentTask === which ? 'true' : 'false');
+      }
+    }
+
     function initTaskChooser() {
       const walletBtn = document.getElementById('chooseWalletBtn');
       const relayBtn = document.getElementById('chooseRelayBtn');
-      const panel = document.getElementById('walletSetup');
-      if (!walletBtn || !relayBtn || !panel) return;
-      const mark = (which) => {
-        walletBtn.classList.toggle('is-active', which === 'wallet');
-        relayBtn.classList.toggle('is-active', which === 'relay');
-      };
-      walletBtn.addEventListener('click', () => {
-        panel.open = true;
-        mark('wallet');
-        if (panel.scrollIntoView) panel.scrollIntoView({ block: 'start' });
-      });
-      relayBtn.addEventListener('click', () => {
-        panel.open = false;
-        mark('relay');
-        const target = isSender ? document.getElementById('genericSendHint') : document.getElementById('roleStatus');
-        if (target && target.scrollIntoView) target.scrollIntoView({ block: 'center' });
-      });
-      panel.addEventListener('toggle', () => {
-        if (panel.open) mark('wallet');
-        else if (walletBtn.classList.contains('is-active')) mark(null);
-      });
+      if (!walletBtn || !relayBtn) return;
+      walletBtn.addEventListener('click', () => showTask('wallet'));
+      relayBtn.addEventListener('click', () => showTask('relay'));
+      showTask(currentTask);
     }
 
     // ---------- wiring ----------

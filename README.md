@@ -44,7 +44,7 @@ No payload data touches the relay server in readable form at any point.
 | Send PSBT to remote Coldcard | Upload `.psbt` → relayed → remote clicks "Show as QR" → Coldcard scans BBQR |
 | Receive signed PSBT from remote Coldcard | Scan Coldcard's BBQR → relayed → remote downloads binary `.psbt` |
 | Local PSBT → Coldcard (no relay) | Upload `.psbt` → "Show as QR" → Coldcard scans directly from screen |
-| Any QR → remote display | Scan any QR → relayed and re-rendered for receiver |
+| Any QR → remote display | Scan any QR → relayed and re-rendered for the other person |
 
 Supports **BC-UR2** and **BBQR** (Coldcard) animated QR formats, plus raw static QR and binary file transfer. BC-UR2 wallets such as Keystone, Passport, Jade, SeedSigner, and Sparrow are reported to work; the flow has been tested end to end with Sparrow + Coldcard Q.
 
@@ -54,15 +54,15 @@ Supports **BC-UR2** and **BBQR** (Coldcard) animated QR formats, plus raw static
 
 1. Both parties open the app (hosted at `app.keylay.org`, served locally, or fully self-hosted — see [Choosing How to Run Keylay](#choosing-how-to-run-keylay))
 2. Share a secret channel code out-of-band (through a channel you trust — it never touches the server)
-3. Both enter the code. First to join is Sender; the other is Receiver. Roles are swapped when Receiver claims Sender role.
+3. Both enter the code and choose **Set up a shared wallet** or **Sign or send something else**. Once both have joined, either person can send; there is no sender or receiver role to claim.
 
 ### Data Path
 
-1. Sender scans a QR or uploads a file from a cold wallet
+1. One person scans a QR or uploads a file from a cold wallet
 2. Payload is encrypted client-side with AES-256-GCM (session key derived from X25519 key exchange via HKDF; the channel code authenticates the handshake via HMAC)
 3. Encrypted blob is relayed via WebSocket — the server sees only ciphertext
-4. Receiver browser decrypts and renders the QR frames and presents the binary file for optional download
-5. Receiver scans the QR code or transfers the file to coordinator software or a cold wallet
+4. The other person's browser decrypts and renders the QR frames and presents the binary file for optional download
+5. The other person scans the QR code or transfers the file to coordinator software or a cold wallet
 
 ### Security Model
 
