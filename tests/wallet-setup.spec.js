@@ -83,10 +83,8 @@ async function sendKey(page, text, label) {
 
 const listItems = page => page.locator('#walletKeyList .wallet-key');
 
-async function claimSender(page) {
-  await page.click('#claimSenderBtn');
-  await expect(page.locator('#roleStatus')).toHaveText('You are the Sender');
-}
+const stepState = (page) => page.locator('#walletSteps li').evaluateAll(lis => lis.map(li =>
+  `${li.dataset.step}:${li.classList.contains('is-done') ? 'done' : li.classList.contains('is-current') ? 'current' : li.classList.contains('is-other') ? 'other' : 'todo'}`).join(' '));
 
 async function downloadText(page, selector) {
   const [download] = await Promise.all([page.waitForEvent('download'), page.click(selector)]);
@@ -110,6 +108,14 @@ test.describe('Set up a shared wallet', () => {
     await expect(listItems(b)).toContainText('“Alice”');
     // Taken as a key, not shown as generic received text.
     expect(await b.evaluate(() => lastReceivedData)).toBeNull();
+
+    // The receiver sends a key back without claiming the sender role.
+    expect(await b.evaluate(() => isSender)).toBe(false);
+    await sendKey(b, BOB, 'Bob');
+    await expect(listItems(a)).toHaveCount(1);
+    await expect(listItems(a)).toContainText('received from your cosigner');
+    await expect(listItems(a)).toContainText('“Bob”');
+    expect(await b.evaluate(() => isSender)).toBe(false);
     await close();
   });
 
@@ -121,6 +127,8 @@ test.describe('Set up a shared wallet', () => {
     await keepKey(b, BOB, 'Bob (me)');
     await keepKey(b, CAROL, 'Carol');
     await expect(listItems(b)).toHaveCount(3);
+    expect(await stepState(b)).toBe('own:done keys:current build:todo send:todo check:todo');
+    expect(await stepState(a)).toBe('own:done keys:other build:other send:current check:todo');
     await expect(b.locator('#walletThreshold')).toHaveValue('2');
     await b.click('#walletBuildBtn');
 
@@ -141,12 +149,13 @@ test.describe('Set up a shared wallet', () => {
       ...sorted.map(m => `${m[1].toUpperCase()}: ${m[2]}`),
     ].join('\n') + '\n');
 
-    // Only the sender can send: the builder claims the role, then sends the wallet.
-    await expect(b.locator('#walletSendWalletBtn')).toBeHidden();
-    await expect(b.locator('#walletBuilt .wallet-send-hint')).toContainText('Claim Sender Role');
-    await claimSender(b);
+    // The builder is the receiver here, and sends the wallet without claiming the sender role.
+    expect(await b.evaluate(() => isSender)).toBe(false);
+    expect(await stepState(b)).toBe('own:done keys:done build:done send:current check:todo');
+    await expect(b.locator('#walletSteps')).toContainText('sent 0 of 2');
     await b.click('#walletSendWalletBtn');
     await expect(b.locator('#walletBuiltStatus')).toContainText('Sent the finished wallet');
+    await expect(b.locator('#walletSteps')).toContainText('sent 1 of 2');
 
     await expect(a.locator('#walletReceived')).toBeVisible();
     await expect(a.locator('#walletReceivedDescriptor')).toHaveValue(EXPECTED_DESCRIPTOR);
@@ -156,7 +165,36 @@ test.describe('Set up a shared wallet', () => {
     await expect(a.locator('#walletOwnKeyMissing')).toHaveCount(0);
     const received = await downloadText(a, '#walletReceivedDownloadColdcard');
     expect(received.text).toBe(cc.text);
+    expect(await stepState(a)).toBe('own:done keys:done build:done send:done check:current');
     await close();
+  });
+
+  test('the two choices, the progress strip, and the device help work before anyone else joins', async ({ browser }) => {
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+    await join(page, 'playwright-wallet-choices');
+
+    await expect(page.locator('#walletSetup')).toHaveJSProperty('open', false);
+    await page.click('#chooseWalletBtn');
+    await expect(page.locator('#walletSetup')).toHaveJSProperty('open', true);
+    await expect(page.locator('#chooseWalletBtn')).toHaveClass(/is-active/);
+    await page.click('#chooseRelayBtn');
+    await expect(page.locator('#walletSetup')).toHaveJSProperty('open', false);
+    await expect(page.locator('#chooseRelayBtn')).toHaveClass(/is-active/);
+    await page.click('#chooseWalletBtn');
+
+    await page.click('#walletWhereKey > summary');
+    await expect(page.locator('#walletWhereKey')).toContainText('Settings → Multisig Wallets → Export XPUB');
+    await expect(page.locator('#walletWhereKey')).toContainText('Seeds → your seed → Export Xpub → Multisig → Native Segwit');
+
+    expect(await stepState(page)).toBe('own:current keys:todo build:todo send:todo check:todo');
+    await readKey(page, BOB);
+    await expect(page.locator('#walletSendKeyBtn')).toBeHidden();
+    await expect(page.locator('#walletKeyCard .wallet-send-hint')).toHaveText('To send this, wait until your cosigner has joined this session.');
+    await page.click('#walletKeepBtn');
+    expect(await stepState(page)).toBe('own:done keys:current build:todo send:todo check:todo');
+    await expect(page.locator('#walletSteps li[data-step="own"]')).toContainText('kept here');
+    await ctx.close();
   });
 
   test('an export with several keys forces a pick before anything is sent', async ({ browser }) => {
@@ -218,6 +256,10 @@ test.describe('Set up a shared wallet', () => {
     await b.click('#walletBuildBtn');
     await expect(b.locator('#walletBuilt')).toContainText('2 of 2');
 
+    // The relay allows a burst of 5 messages per connection, then 1 a second, and closes
+    // a connection that goes over. A answers B's rejoin with new hellos, so give A's
+    // allowance time to refill first, as it would between real people.
+    await b.waitForTimeout(3000);
     await b.click('#leaveChannelBtn');
     await expect(b.locator('#channelSetup')).toBeVisible();
     await join(b, code);

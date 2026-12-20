@@ -104,6 +104,14 @@
     .btn-primary:hover {
       background-color: #d97d0f;
     }
+    /* A button that can't be used yet must look it (Start Scan before a cosigner joins). */
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .btn-primary:disabled:hover {
+      background-color: #F7931A;
+    }
 
     /* Secondary — used for supporting actions, not destructive */
     .btn-secondary {
@@ -389,6 +397,43 @@
     #walletQr img { max-width: 100%; height: auto; display: block; margin: 0 auto; }
     #walletQrCaption { font-size: 13px; color: #555; margin: 6px 0; }
 
+    /* Two choices at the top of the session screen */
+    .task-chooser { display: flex; flex-wrap: wrap; gap: 12px; max-width: 640px; margin: 14px auto 6px; }
+    .task-choice {
+      flex: 1 1 240px;
+      text-align: left;
+      padding: 14px 16px;
+      border: 1.5px solid #ddd;
+      border-radius: 8px;
+      background: #fff;
+      cursor: pointer;
+      font: inherit;
+    }
+    .task-choice:hover { border-color: #F7931A; }
+    .task-choice.is-active { border-color: #F7931A; background: #fff7ed; }
+    .task-choice-title { display: block; font-weight: 700; font-size: 16px; color: #333; }
+    .task-choice-sub { display: block; font-size: 13px; color: #666; margin-top: 4px; }
+
+    /* Progress strip in Set up a shared wallet */
+    .wallet-steps { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 4px 0 10px; }
+    .wallet-steps li {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #f1f1f1;
+      color: #666;
+      border: 1px solid transparent;
+    }
+    .wallet-steps li.is-done { background: #d4edda; color: #155724; }
+    .wallet-steps li.is-done .wallet-step-name::before { content: "✓ "; }
+    .wallet-steps li.is-current { background: #fff7ed; color: #8a4b00; border-color: #F7931A; font-weight: 600; }
+    .wallet-steps li.is-other { opacity: 0.6; }
+    .wallet-step-note:not(:empty)::before { content: " · "; }
+    .wallet-where { margin: 4px 0 8px; font-size: 13px; }
+    .wallet-where > summary { cursor: pointer; color: #b35f00; font-weight: 600; }
+    .wallet-where ul { margin: 6px 0 4px 18px; padding: 0; }
+    .wallet-where li { margin: 3px 0; }
+
     @media (prefers-color-scheme: dark) {
       body {
         background: #111;
@@ -508,6 +553,14 @@
       .wallet-msg-ok { background: #0a2515; color: #86efac; border-color: #166534; }
       .wallet-msg-info { background: #0f1c2b; color: #bcd6f2; border-color: #274766; }
       .wallet-safety { background: #2a1a05; color: #fde3c4; border-color: #9a3412; }
+      .task-choice { background: #1e1e1e; border-color: #444; }
+      .task-choice.is-active { background: #2a1a05; border-color: #F7931A; }
+      .task-choice-title { color: #e5e5e5; }
+      .task-choice-sub { color: #aaa; }
+      .wallet-steps li { background: #2a2a2a; color: #bbb; }
+      .wallet-steps li.is-done { background: #0a2515; color: #86efac; }
+      .wallet-steps li.is-current { background: #2a1a05; color: #fde3c4; }
+      .wallet-where > summary { color: #fbbf24; }
     }
   </style>
 </head>
@@ -556,6 +609,17 @@
       color: #F7931A;
     ">Determining role...</div>
     <div id="scanStatus" style="display:none; margin: 1em; padding: 1em; border-radius: 5px;"></div>
+
+    <div id="taskChooser" class="task-chooser" role="group" aria-label="What are you doing in this session?">
+      <button id="chooseWalletBtn" class="task-choice" type="button">
+        <span class="task-choice-title">Set up a shared wallet</span>
+        <span class="task-choice-sub">Collect cosigners' keys and build a multisig wallet</span>
+      </button>
+      <button id="chooseRelayBtn" class="task-choice" type="button">
+        <span class="task-choice-title">Sign or send something else</span>
+        <span class="task-choice-sub">Pass a PSBT, a descriptor, or any QR to the other person</span>
+      </button>
+    </div>
 
     <p id="genericSendHint" style="display:none;">Send something else (a PSBT, a descriptor, any QR) with Start Scan or Upload File. Cosigner keys and finished wallets go through “Set up a shared wallet” below.</p>
     <button id="startScanBtn" style="display:none;" class="btn btn-primary">Start Scan</button>
@@ -609,10 +673,28 @@
     <details id="walletSetup">
       <summary>Set up a shared wallet</summary>
       <p class="wallet-help">Collect each cosigner's key, build a native-segwit multisig wallet (2 to 15 keys), and send the finished wallet to every cosigner. Only public keys pass through here, and Keylay never shows addresses: each person checks the wallet on their own signing device.</p>
+      <ol id="walletSteps" class="wallet-steps" aria-label="Progress">
+        <li data-step="own"><span class="wallet-step-name">Your key</span><span class="wallet-step-note"></span></li>
+        <li data-step="keys"><span class="wallet-step-name">Cosigners' keys</span><span class="wallet-step-note"></span></li>
+        <li data-step="build"><span class="wallet-step-name">Build</span><span class="wallet-step-note"></span></li>
+        <li data-step="send"><span class="wallet-step-name">Send to each cosigner</span><span class="wallet-step-note"></span></li>
+        <li data-step="check"><span class="wallet-step-name">Everyone checks</span><span class="wallet-step-note">on their own device</span></li>
+      </ol>
 
       <div id="walletAddKey" class="wallet-card">
         <h4>Add a key</h4>
         <p class="wallet-help">Paste, scan, or upload the key your wallet or signing device exports for a multisig wallet (often labeled “multisig” or “P2WSH”).</p>
+        <details id="walletWhereKey" class="wallet-where">
+          <summary>Where do I find my key?</summary>
+          <ul>
+            <li><strong>Coldcard:</strong> Settings → Multisig Wallets → Export XPUB. It saves a <code>ccxp-….json</code> file to the SD card; upload that file here.</li>
+            <li><strong>SeedSigner:</strong> Seeds → your seed → Export Xpub → Multisig → Native Segwit, then pick your coordinator if asked. Press “Scan a QR” here; animated QR codes work.</li>
+            <li><strong>Sparrow:</strong> in the wallet that holds the key, open Settings, select the key, then <strong>Export…</strong>. The QR button beside the xpub leaves out the fingerprint, so Keylay would ask you for it.</li>
+            <li><strong>Nunchuk:</strong> export the key and choose the multisig option.</li>
+            <li><strong>BlueWallet:</strong> create a multisig vault (a throwaway 2-of-2 is enough), then share one of its keys. Back up that key's recovery words before deleting anything.</li>
+          </ul>
+          <p class="wallet-note">Menus change between versions. Look for the export meant for a multisig wallet, with the path m/48'/0'/0'/2'. Step-by-step guide: <a href="https://keylay.org/guide-shared-wallet.html" target="_blank" rel="noopener noreferrer">keylay.org/guide-shared-wallet.html</a></p>
+        </details>
         <textarea id="walletInput" spellcheck="false" autocomplete="off" placeholder="Paste a key export here, e.g. [73c5da0a/48'/0'/0'/2']xpub…"></textarea>
         <div class="wallet-row">
           <button id="walletReadBtn" class="btn btn-primary">Read key</button>
@@ -14828,7 +14910,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       // Start Scan relays a scanned QR to the peer, so it needs a completed handshake.
       if (startScanBtn) {
         startScanBtn.disabled = !active;
-        startScanBtn.title = active ? '' : 'Waiting for peer to connect…';
+        startScanBtn.title = active ? '' : 'Start Scan works once the other person joins.';
       }
       // Upload File is intentionally NOT gated on the handshake: uploading a file to show as a
       // QR for a local hardware wallet needs no peer. If a peer is connected the file is also
@@ -14836,7 +14918,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       if (scanStatus) {
         if (!active) {
           scanStatus.style.display = 'block';
-          scanStatus.textContent = '⏳ Waiting for a peer to connect. You can still upload a file to show as a QR for a local device.';
+          scanStatus.textContent = '⏳ Waiting for the other person to join. Start Scan works once they are here. Until then you can upload a file to show as a QR for a local device, or add keys under “Set up a shared wallet”.';
           scanStatus.style.color = '#888';
         } else if (scanStatus.textContent.startsWith('⏳')) {
           scanStatus.textContent = '';
@@ -15073,6 +15155,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       built: null,          // buildWallet() result; cleared whenever the list or settings change
       received: null,       // a finished wallet received from the peer (buildWallet() result)
       sentKeys: new Set(),  // publicKeyHex of keys this tab sent with "Send my key"
+      walletSends: 0,       // times the current built wallet was sent ("Send the finished wallet")
     };
     let walletQrTimer = null;
 
@@ -15111,12 +15194,16 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
 
     // ---------- sending: who may send right now ----------
 
+    // Either person can send a key or the finished wallet. The relay forwards data from
+    // both members of a session, and neither page checks roles when a message arrives;
+    // the sender role governs only Start Scan and Upload File. Every message is encrypted
+    // with a fresh random IV, so sending in both directions is safe.
     function walletCanSend() {
-      return handshakeState === 'ACTIVE' && isSender && !!ws && ws.readyState === WebSocket.OPEN;
+      return handshakeState === 'ACTIVE' && !!ws && ws.readyState === WebSocket.OPEN;
     }
     function walletSendHint() {
       if (handshakeState !== 'ACTIVE') return 'To send this, wait until your cosigner has joined this session.';
-      if (!isSender) return 'To send this, press Claim Sender Role above.';
+      if (!ws || ws.readyState !== WebSocket.OPEN) return 'To send this, rejoin the session.';
       return '';
     }
     // Shows each send button only when sending is possible, and says why when it isn't.
@@ -15193,6 +15280,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
     // Draws the result of reading an export: one key (with Send / Keep), a choice of
     // keys, the fingerprint/account fields, or the module's message unchanged.
     function walletRenderOutcome() {
+      walletRenderSteps();
       const out = document.getElementById('walletOutcome');
       if (!out) return;
       out.textContent = '';
@@ -15307,6 +15395,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
         return;
       }
       walletState.sentKeys.add(p.key.publicKeyHex);
+      walletRenderSteps();
       wMsg(status, `✓ Sent your key (${KeylayWallet.describeKey(p.key)}), encrypted. It appears in your cosigner's list under “Set up a shared wallet”.`, 'ok');
     }
 
@@ -15316,6 +15405,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
     }
 
     function walletRenderList() {
+      walletRenderSteps();
       const list = document.getElementById('walletKeyList');
       const count = document.getElementById('walletKeyCount');
       const sel = document.getElementById('walletThreshold');
@@ -15365,7 +15455,44 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
     function walletInvalidateBuilt() {
       if (!walletState.built) return;
       walletState.built = null;
+      walletState.walletSends = 0;
       walletRenderBuilt();
+    }
+
+    // The five-step strip at the top of the panel. It reports only what this tab has done
+    // or received; it never claims a check that only a signing device can do.
+    function walletRenderSteps() {
+      const ol = document.getElementById('walletSteps');
+      if (!ol) return;
+      const mine = walletState.keys.filter(e => e.source === 'mine').length;
+      const sent = walletState.sentKeys.size;
+      const received = walletState.keys.filter(e => e.source === 'received').length;
+      const built = walletState.built;
+      const got = walletState.received;
+      const cosigners = built ? built.keys.length - 1 : 0;
+      // Someone who sent their key and keeps none here is a cosigner, not the builder.
+      const cosignerOnly = sent > 0 && mine === 0 && !built;
+      const byBuilder = 'by the builder';
+      const steps = {
+        own: { done: mine > 0 || sent > 0, note: [mine ? 'kept here' : '', sent ? 'sent' : ''].filter(Boolean).join(', ') },
+        keys: { done: !!built || !!got, other: cosignerOnly && !got, note: cosignerOnly ? byBuilder : (received ? `${received} received` : '') },
+        build: { done: !!built || !!got, other: cosignerOnly && !got, note: cosignerOnly ? byBuilder : (built ? built.policy : '') },
+        send: {
+          done: !!got || (!!built && walletState.walletSends >= cosigners),
+          note: got ? 'received' : (built ? `sent ${walletState.walletSends} of ${cosigners}` : (cosignerOnly ? 'waiting for the finished wallet' : '')),
+        },
+        check: { done: false, note: 'on their own device' },
+      };
+      let currentSet = false;
+      for (const li of ol.querySelectorAll('li')) {
+        const s = steps[li.dataset.step];
+        const current = !s.done && !s.other && !currentSet;
+        if (current) currentSet = true;
+        li.classList.toggle('is-done', s.done);
+        li.classList.toggle('is-current', current);
+        li.classList.toggle('is-other', !!s.other);
+        li.querySelector('.wallet-step-note').textContent = s.note;
+      }
     }
 
     // ---------- building ----------
@@ -15376,6 +15503,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       const keys = walletState.keys.map(e => e.key);
       const threshold = Number(document.getElementById('walletThreshold').value) || 2;
       const name = document.getElementById('walletName').value;
+      walletState.walletSends = 0;
       try {
         walletState.built = KeylayWallet.buildWallet({ keys, threshold, name });
       } catch (e) {
@@ -15400,6 +15528,8 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
         wMsg(status, `❌ Not sent: ${e.message}`, 'error');
         return;
       }
+      walletState.walletSends += 1;
+      walletRenderSteps();
       wMsg(status, `✓ Sent the finished wallet (${w.name}, ${w.policy}), encrypted. Send it to each cosigner; you can send it again in each session.`, 'ok');
     }
 
@@ -15457,6 +15587,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
     }
 
     function walletRenderBuilt() {
+      walletRenderSteps();
       const card = document.getElementById('walletBuilt');
       if (!card) return;
       walletStopQr();
@@ -15553,6 +15684,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
     }
 
     function walletRenderReceived() {
+      walletRenderSteps();
       const card = document.getElementById('walletReceived');
       if (!card) return;
       walletStopQr();
@@ -15712,6 +15844,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       walletState.built = null;
       walletState.received = null;
       walletState.sentKeys = new Set();
+      walletState.walletSends = 0;
       const input = document.getElementById('walletInput');
       if (input) input.value = '';
       const name = document.getElementById('walletName');
@@ -15722,6 +15855,36 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       walletRenderList();
       walletRenderBuilt();
       walletRenderReceived();
+    }
+
+    // ---------- the two choices at the top of the session screen ----------
+
+    // Navigation only: nothing is hidden or switched off. "Set up a shared wallet" opens
+    // the panel; "Sign or send something else" folds it away and returns to the relay.
+    function initTaskChooser() {
+      const walletBtn = document.getElementById('chooseWalletBtn');
+      const relayBtn = document.getElementById('chooseRelayBtn');
+      const panel = document.getElementById('walletSetup');
+      if (!walletBtn || !relayBtn || !panel) return;
+      const mark = (which) => {
+        walletBtn.classList.toggle('is-active', which === 'wallet');
+        relayBtn.classList.toggle('is-active', which === 'relay');
+      };
+      walletBtn.addEventListener('click', () => {
+        panel.open = true;
+        mark('wallet');
+        if (panel.scrollIntoView) panel.scrollIntoView({ block: 'start' });
+      });
+      relayBtn.addEventListener('click', () => {
+        panel.open = false;
+        mark('relay');
+        const target = isSender ? document.getElementById('genericSendHint') : document.getElementById('roleStatus');
+        if (target && target.scrollIntoView) target.scrollIntoView({ block: 'center' });
+      });
+      panel.addEventListener('toggle', () => {
+        if (panel.open) mark('wallet');
+        else if (walletBtn.classList.contains('is-active')) mark(null);
+      });
     }
 
     // ---------- wiring ----------
@@ -15763,6 +15926,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       byId('walletName').addEventListener('input', walletInvalidateBuilt);
       walletRenderList();
       walletUpdateSendButtons();
+      initTaskChooser();
     }
 
     // ============================================

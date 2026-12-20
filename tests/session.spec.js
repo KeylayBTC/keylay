@@ -122,6 +122,40 @@ test.describe('Two-peer session', () => {
     await ctx2.close();
   });
 
+  test('Start Scan looks unavailable, and says why, until the other person joins', async ({ browser }) => {
+    const ctx1 = await browser.newContext();
+    const ctx2 = await browser.newContext();
+    const page1 = await ctx1.newPage();
+    const page2 = await ctx2.newPage();
+    const code = TEST_CODE + '-scan-waiting';
+    const look = (page) => page.locator('#startScanBtn').evaluate((b) => {
+      const s = getComputedStyle(b);
+      return { opacity: Number(s.opacity), cursor: s.cursor };
+    });
+
+    await page1.goto('/');
+    await page1.fill('#codeInput', code);
+    await page1.click('#joinChannelBtn');
+    await expect(page1.locator('#startScanBtn')).toBeVisible({ timeout: 5000 });
+    await expect(page1.locator('#startScanBtn')).toBeDisabled();
+    await expect(page1.locator('#scanStatus')).toContainText('Start Scan works once they are here');
+    const waiting = await look(page1);
+    expect(waiting.opacity).toBeLessThan(0.6);
+    expect(waiting.cursor).toBe('not-allowed');
+
+    await page2.goto('/');
+    await page2.fill('#codeInput', code);
+    await page2.click('#joinChannelBtn');
+    await expect(page1.locator('#startScanBtn')).toBeEnabled({ timeout: HANDSHAKE_TIMEOUT });
+    await expect(page1.locator('#scanStatus')).not.toContainText('Start Scan works once');
+    const ready = await look(page1);
+    expect(ready.opacity).toBe(1);
+    expect(ready.cursor).toBe('pointer');
+
+    await ctx1.close();
+    await ctx2.close();
+  });
+
   test('Leave Channel returns to setup screen', async ({ browser }) => {
     const ctx = await browser.newContext();
     const page = await ctx.newPage();

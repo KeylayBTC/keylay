@@ -29,8 +29,17 @@ to each other, but a 0.9.x client shows the new key and wallet messages as plain
     A single-signature, nested-segwit, or Taproot key is refused with a plain message
     saying what to export instead.
   - **Three ways to send.** "Send my key" sends exactly one key. "Send the finished
-    wallet" sends the descriptor, policy, and name. Everything else goes through the
-    existing relay (Start Scan and Upload File), unchanged.
+    wallet" sends the descriptor, policy, and name. Either person in a session can use
+    both, without claiming the sender role. Everything else goes through the existing
+    relay (Start Scan and Upload File), unchanged; the sender role applies only there.
+  - **Two choices after joining.** "Set up a shared wallet" and "Sign or send something
+    else" at the top of the session screen. They only move you to the right part of the
+    page; nothing is hidden.
+  - **A progress strip**: your key, cosigners' keys, build, send to each cosigner,
+    everyone checks. It ticks off what this tab has done or received, and leaves
+    "everyone checks" to the devices.
+  - **"Where do I find my key?"** under Add a key: the menu path to the multisig key
+    export on Coldcard, SeedSigner, Sparrow, Nunchuk, and BlueWallet.
   - **Builds** the one-line descriptor (`/<0;1>/*`), which Sparrow, BlueWallet,
     Coldcard, and Nunchuk import, and Coldcard's setup file. The descriptor can be shown
     as an animated UR or BBQr code, copied, or downloaded. The two-line receive/change
@@ -57,12 +66,18 @@ to each other, but a 0.9.x client shows the new key and wallet messages as plain
   client shows them as plain text. Everyone on app.keylay.org gets 0.10.0 at once; if you
   host Keylay yourself, update every copy your cosigners use.
 
+### Fixed
+
+- Start Scan now looks unavailable (faded, with a "not allowed" pointer) while you wait
+  for the other person to join, and the waiting message says it will work once they are
+  here. Before, it looked like a normal button and did nothing when pressed.
+
 ### Development
 
 - `tools/wallet-setup.mjs` is inlined in `index.html` as `window.KeylayWallet`, the same
   way as the UR codec. `tools/verify-wallet-sync.mjs` checks the two copies match; CI
   runs it and `tools/wallet-setup-test.mjs` (72 tests).
-- `tests/wallet-setup.spec.js`: 12 end-to-end tests with two browsers in one session.
+- `tests/wallet-setup.spec.js`: 13 end-to-end tests, most with two browsers in one session.
 - The camera loop moved, unchanged, from the Start Scan handler into `beginCameraScan()`
   so both scan buttons share it.
 
