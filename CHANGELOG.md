@@ -45,6 +45,14 @@ to each other, but a 0.9.x client shows the new key and wallet messages as plain
     export on Coldcard, Passport Core, Jade, SeedSigner, Keystone 3 Pro (Bitcoin-only
     firmware), Krux, Sparrow, Nunchuk, and BlueWallet, and for Trezor, Ledger, and
     BitBox02 through Sparrow.
+  - **The wallet you agreed on.** Everyone, builder and cosigners, chooses the agreed
+    wallet (for example 2 of 3) at the top of the section. The builder can build only that
+    wallet, with exactly that many keys; there is no separate "Signatures required" choice.
+    A cosigner's tab refuses a finished wallet that needs a different number of signatures
+    or keys, so a builder cannot quietly make it a 1 of 3 or build a 2 of 2 too early. None
+    of the other checks catches a lowered threshold: the fingerprints and every device's
+    addresses still match. The progress strip counts the list against the agreed total, and a
+    saved key list keeps the agreed wallet.
   - **Builds** the one-line descriptor (`/<0;1>/*`), which Sparrow, BlueWallet,
     Coldcard, and Nunchuk import, and Coldcard's setup file. The descriptor can be shown
     as an animated UR or BBQr code, copied, or downloaded. The two-line receive/change
@@ -60,7 +68,8 @@ to each other, but a 0.9.x client shows the new key and wallet messages as plain
     back. "Start over" or closing the tab clears them.
   - **No addresses in the browser.** The page shows, on the build screen and on every
     received wallet, the checks to do before funding: register the wallet on every
-    device, check your own fingerprint is in it, compare the **whole** first receive
+    device, check your own fingerprint is in it and that it needs the agreed number of
+    signatures, compare the **whole** first receive
     address on every device's screen, and make a small test spend with each signer.
     Comparing only the start and end of the address is not enough (see `security.md`).
 
@@ -93,7 +102,7 @@ to each other, but a 0.9.x client shows the new key and wallet messages as plain
 - `tools/wallet-setup.mjs` is inlined in `index.html` as `window.KeylayWallet`, the same
   way as the UR codec. `tools/verify-wallet-sync.mjs` checks the two copies match; CI
   runs it and `tools/wallet-setup-test.mjs` (77 tests).
-- `tests/wallet-setup.spec.js`: 14 end-to-end tests, most with two browsers in one session.
+- `tests/wallet-setup.spec.js`: 15 end-to-end tests, most with two browsers in one session.
   `tests/session.spec.js` checks that both people can send, that the two choices show
   and hide their parts, and that received data survives the other person leaving.
   Modeled Passport Core, Jade, Keystone, and Krux exports (test keys, laid out from each

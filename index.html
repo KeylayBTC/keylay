@@ -674,6 +674,17 @@
     <!-- Set up a shared wallet (issue #7). Built by the code under "SET UP A SHARED WALLET". -->
     <div id="walletSetup" style="display:none;">
       <p class="wallet-help">Collect each cosigner's key, build a native-segwit multisig wallet (2 to 15 keys), and send the finished wallet to every cosigner. Only public keys pass through here, and Keylay never shows addresses: each person checks the wallet on their own signing device.</p>
+      <div id="walletPlanCard" class="wallet-card">
+        <h4>The wallet you agreed on</h4>
+        <div class="wallet-row">
+          <label for="walletPlanM">Signatures needed</label>
+          <select id="walletPlanM" class="wallet-input"></select>
+          <label for="walletPlanN">of</label>
+          <select id="walletPlanN" class="wallet-input"></select>
+          <span>keys</span>
+        </div>
+        <p class="wallet-help">Agree on this with your cosigners first, then choose it here, builder and cosigners alike. Keylay builds only this wallet, and refuses a finished wallet that needs a different number of signatures or keys.</p>
+      </div>
       <ol id="walletSteps" class="wallet-steps" aria-label="Progress">
         <li data-step="own"><span class="wallet-step-name">Your key</span><span class="wallet-step-note"></span></li>
         <li data-step="keys"><span class="wallet-step-name">Cosigners' keys</span><span class="wallet-step-note"></span></li>
@@ -718,13 +729,12 @@
         <div id="walletKeyList"></div>
         <div id="walletListStatus" class="wallet-msg"></div>
         <div class="wallet-row">
-          <label for="walletThreshold">Signatures required</label>
-          <select id="walletThreshold" class="wallet-input"></select>
           <label for="walletName">Wallet name</label>
           <input type="text" id="walletName" class="wallet-input" maxlength="20" placeholder="Keylay 2of3" autocomplete="off">
         </div>
         <div class="wallet-row">
           <button id="walletBuildBtn" class="btn btn-primary">Build the wallet</button>
+          <span id="walletBuildHint" class="wallet-note"></span>
         </div>
         <div id="walletBuildError" class="wallet-msg wallet-msg-error"></div>
         <div class="wallet-row">
@@ -15167,6 +15177,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       received: null,       // a finished wallet received from the peer (buildWallet() result)
       sentKeys: new Set(),  // publicKeyHex of keys this tab sent with "Send my key"
       walletSends: 0,       // times the current built wallet was sent ("Send the finished wallet")
+      plan: { m: 0, n: 0 }, // the wallet the group agreed on (m of n); 0 = not chosen yet
     };
     let walletQrTimer = null;
 
@@ -15418,8 +15429,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       walletRenderSteps();
       const list = document.getElementById('walletKeyList');
       const count = document.getElementById('walletKeyCount');
-      const sel = document.getElementById('walletThreshold');
-      if (!list || !sel) return;
+      if (!list) return;
       list.textContent = '';
       const n = walletState.keys.length;
       if (count) count.textContent = n ? `(${n})` : '';
@@ -15442,24 +15452,69 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
         ]));
       });
 
-      // Threshold: 2..n, keeping the person's choice while it is still valid.
-      const previous = Number(sel.value);
-      sel.textContent = '';
-      if (n < 2) {
-        sel.appendChild(wEl('option', { value: '', text: '—' }));
-        sel.disabled = true;
-      } else {
-        sel.disabled = false;
-        const fallback = Math.floor(n / 2) + 1;
-        const chosen = previous >= 2 && previous <= n ? previous : fallback;
-        for (let m = 2; m <= n; m++) {
-          const opt = wEl('option', { value: String(m), text: `${m} of ${n}` });
-          if (m === chosen) opt.selected = true;
-          sel.appendChild(opt);
-        }
-      }
+      walletRenderPlan();
+    }
+
+    // ---------- the wallet the group agreed on ----------
+
+    // Everyone states the agreed wallet (m of n) before keys travel. The builder can build
+    // only that wallet, and a cosigner's tab refuses a finished wallet that needs a
+    // different number of signatures or keys. Without this, nothing a cosigner checks
+    // (their fingerprint, the whole receive address, a test spend) catches a wallet built
+    // as 1 of 3 instead of 2 of 3, or built early as 2 of 2.
+    const WALLET_PLAN_MAX = 15;   // the module's limit (most signing devices stop at 15)
+
+    function walletPlanSet() {
+      const p = walletState.plan;
+      return p.n >= 2 && p.m >= 2 && p.m <= p.n;
+    }
+
+    // true / false when a plan is set, null when none is.
+    function walletPlanMatches(w) {
+      if (!walletPlanSet() || !w) return null;
+      const t = /^(\d+) of (\d+)$/.exec(w.policy || '');
+      return !!t && Number(t[1]) === walletState.plan.m && Number(t[2]) === walletState.plan.n && w.keys.length === walletState.plan.n;
+    }
+
+    function walletRenderPlan() {
+      const mSel = document.getElementById('walletPlanM');
+      const nSel = document.getElementById('walletPlanN');
+      if (!mSel || !nSel) return;
+      const { m, n } = walletState.plan;
+      nSel.textContent = '';
+      nSel.appendChild(wEl('option', { value: '', text: '—' }));
+      for (let k = 2; k <= WALLET_PLAN_MAX; k++) nSel.appendChild(wEl('option', { value: String(k), text: String(k) }));
+      nSel.value = n ? String(n) : '';
+      mSel.textContent = '';
+      mSel.appendChild(wEl('option', { value: '', text: '—' }));
+      for (let k = 2; k <= (n || WALLET_PLAN_MAX); k++) mSel.appendChild(wEl('option', { value: String(k), text: String(k) }));
+      mSel.value = m ? String(m) : '';
+
       const name = document.getElementById('walletName');
-      if (name) name.placeholder = n >= 2 ? `Keylay ${sel.value}of${n}` : 'Keylay 2of3';
+      if (name) name.placeholder = walletPlanSet() ? `Keylay ${m}of${n}` : 'Keylay 2of3';
+
+      // Build is offered only for the agreed wallet, with exactly its number of keys.
+      const btn = document.getElementById('walletBuildBtn');
+      const hint = document.getElementById('walletBuildHint');
+      const have = walletState.keys.length;
+      let why = '';
+      if (!walletPlanSet()) why = 'Choose the wallet you agreed on, at the top, first.';
+      else if (have < n) why = `${have} of ${n} keys so far.`;
+      else if (have > n) why = `The list has ${have} keys, but the wallet you agreed on has ${n}. Remove ${have - n}.`;
+      if (btn) btn.disabled = !!why;
+      if (hint) hint.textContent = why;
+    }
+
+    function walletSetPlan(m, n) {
+      const before = `${walletState.plan.m}/${walletState.plan.n}`;
+      n = Number.isInteger(n) && n >= 2 && n <= WALLET_PLAN_MAX ? n : 0;
+      m = Number.isInteger(m) && m >= 2 && (!n || m <= n) ? m : 0;
+      walletState.plan = { m, n };
+      if (`${m}/${n}` === before) return;
+      const b = walletState.built;
+      if (b && walletPlanMatches(b) !== true) walletInvalidateBuilt();
+      walletRenderList();
+      walletRenderReceived();
     }
 
     function walletInvalidateBuilt() {
@@ -15478,14 +15533,18 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       const sent = walletState.sentKeys.size;
       const received = walletState.keys.filter(e => e.source === 'received').length;
       const built = walletState.built;
-      const got = walletState.received;
+      // A finished wallet that doesn't match the agreed one was refused; it counts for nothing.
+      const got = walletState.received && walletPlanMatches(walletState.received) !== false ? walletState.received : null;
       const cosigners = built ? built.keys.length - 1 : 0;
       // Someone who sent their key and keeps none here is a cosigner, not the builder.
       const cosignerOnly = sent > 0 && mine === 0 && !built;
       const byBuilder = 'by the builder';
       const steps = {
         own: { done: mine > 0 || sent > 0, note: [mine ? 'kept here' : '', sent ? 'sent' : ''].filter(Boolean).join(', ') },
-        keys: { done: !!built || !!got, other: cosignerOnly && !got, note: cosignerOnly ? byBuilder : (received ? `${received} received` : '') },
+        keys: {
+          done: !!built || !!got, other: cosignerOnly && !got,
+          note: cosignerOnly ? byBuilder : [received ? `${received} received` : '', walletPlanSet() ? `${walletState.keys.length} of ${walletState.plan.n} in the list` : ''].filter(Boolean).join(' · '),
+        },
         build: { done: !!built || !!got, other: cosignerOnly && !got, note: cosignerOnly ? byBuilder : (built ? built.policy : '') },
         send: {
           done: !!got || (!!built && walletState.walletSends >= cosigners),
@@ -15511,11 +15570,17 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       const errEl = document.getElementById('walletBuildError');
       wMsg(errEl, '');
       const keys = walletState.keys.map(e => e.key);
-      const threshold = Number(document.getElementById('walletThreshold').value) || 2;
       const name = document.getElementById('walletName').value;
       walletState.walletSends = 0;
+      if (!walletPlanSet() || keys.length !== walletState.plan.n) {
+        walletState.built = null;
+        walletRenderPlan();
+        wMsg(errEl, document.getElementById('walletBuildHint').textContent, 'error');
+        walletRenderBuilt();
+        return;
+      }
       try {
-        walletState.built = KeylayWallet.buildWallet({ keys, threshold, name });
+        walletState.built = KeylayWallet.buildWallet({ keys, threshold: walletState.plan.m, name });
       } catch (e) {
         walletState.built = null;
         wMsg(errEl, e.message, 'error');
@@ -15543,12 +15608,12 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       wMsg(status, `✓ Sent the finished wallet (${w.name}, ${w.policy}), encrypted. Send it to each cosigner; you can send it again in each session.`, 'ok');
     }
 
-    function walletSafetyBlock() {
+    function walletSafetyBlock(w) {
       return wEl('div', { class: 'wallet-safety' }, [
         wEl('strong', { text: 'Before anyone sends money to this wallet:' }),
         wEl('ol', null, [
           wEl('li', { text: 'Register it on every signing device and in every wallet that will use it.' }),
-          wEl('li', { text: 'On your own device, check that your key’s fingerprint is in it.' }),
+          wEl('li', { text: `On your own device, check that your key’s fingerprint is in it, and that it needs ${w.policy} signatures, as everyone agreed.` }),
           wEl('li', { text: 'Compare the whole first receive address on every device, character by character. A photo of each device’s screen sent to the group works. Checking only the start and end is not enough.' }),
           wEl('li', { text: 'Send a small amount, then spend it with each signer before putting in more.' }),
         ]),
@@ -15613,7 +15678,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
         wEl('p', { class: 'wallet-help', text: 'You pressed Build, so you are this wallet’s coordinator: send it to every cosigner. Keys, sorted as in the descriptor:' }),
         walletFingerprintList(w, labelFor),
         ...w.keys.flatMap(k => walletNotes(k.notes.filter(n => /more than one key/.test(n)))),
-        walletSafetyBlock(),
+        walletSafetyBlock(w),
         walletOutputs(w, 'walletBuilt'),
         wEl('h4', { text: '3. Send it to your cosigners' }),
         wEl('div', { class: 'wallet-row' }, [sendBtn]),
@@ -15699,6 +15764,22 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       const w = walletState.received;
       if (!w) { card.style.display = 'none'; return; }
       card.style.display = 'block';
+      const closeRow = () => wEl('div', { class: 'wallet-row' }, [wButton('Close', 'btn-secondary', () => { walletState.received = null; walletRenderReceived(); })]);
+
+      // A wallet that needs a different number of signatures or keys than the one agreed
+      // is refused: no descriptor, no downloads, nothing to import.
+      const match = walletPlanMatches(w);
+      if (match === false) {
+        const { m, n } = walletState.plan;
+        card.appendChild(wEl('div', null, [
+          wEl('h4', { text: `Refused a finished wallet from your cosigner: ${w.name}` }),
+          wEl('div', { class: 'wallet-msg wallet-msg-error', id: 'walletPlanMismatch', text: `This wallet needs ${w.policy} signatures. You agreed on ${m} of ${n}. Don’t use it. Ask the builder why, and agree again before anyone builds.` }),
+          wEl('p', { class: 'wallet-help', text: 'Fingerprints of the keys in it:' }),
+          walletFingerprintList(w),
+          closeRow(),
+        ]));
+        return;
+      }
 
       // A tab that kept or sent this person's own key can catch one mistake early: the
       // wallet doesn't contain it. Their own device is still the check that counts.
@@ -15710,15 +15791,19 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       } else if (ownInWallet.length) {
         ownNote = wEl('div', { class: 'wallet-msg wallet-msg-info', text: `The key you sent or kept in this tab (${ownInWallet.map(k => k.fingerprint).join(', ')}) is in this wallet. Still check on your own device.` });
       }
+      const planNote = match === true
+        ? wEl('div', { class: 'wallet-msg wallet-msg-ok', id: 'walletPlanOk', text: `✓ It needs ${w.policy} signatures: the wallet you agreed on.` })
+        : wEl('div', { class: 'wallet-msg wallet-msg-info', id: 'walletPlanUnset', text: `This wallet needs ${w.policy} signatures. You haven’t chosen the wallet you agreed on (at the top), so Keylay can’t check it: make sure ${w.policy} is what everyone agreed.` });
       card.appendChild(wEl('div', null, [
         wEl('h4', { text: `Finished wallet received from your cosigner: ${w.name} · ${w.policy} · ${walletNetworkName(w.network)}` }),
+        planNote,
         wEl('p', { class: 'wallet-help', text: 'Fingerprints of the keys in it:' }),
         walletFingerprintList(w),
         wEl('p', { class: 'wallet-key-title', text: 'Check that your fingerprint is in it on your own device.' }),
         ownNote,
-        walletSafetyBlock(),
+        walletSafetyBlock(w),
         walletOutputs(w, 'walletReceived'),
-        wEl('div', { class: 'wallet-row' }, [wButton('Close', 'btn-secondary', () => { walletState.received = null; walletRenderReceived(); })]),
+        closeRow(),
       ]));
     }
 
@@ -15798,7 +15883,8 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
         v: 1,
         note: 'Public keys only, but this file shows who cosigns with whom. Keep it private.',
         saved: new Date().toISOString(),
-        threshold: Number(document.getElementById('walletThreshold').value) || null,
+        threshold: walletState.plan.m || null,
+        total: walletState.plan.n || null,
         name: document.getElementById('walletName').value || '',
         keys: walletState.keys.map(e => {
           const k = { key: e.key.expression, source: e.source };
@@ -15831,12 +15917,11 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       });
       const name = document.getElementById('walletName');
       if (name && !name.value && typeof data.name === 'string') name.value = data.name.slice(0, 20);
-      walletRenderList();
-      const sel = document.getElementById('walletThreshold');
-      if (sel && Number.isInteger(data.threshold) && [...sel.options].some(o => Number(o.value) === data.threshold)) {
-        sel.value = String(data.threshold);
-        walletRenderList();
+      // The saved agreed wallet is used only if none is chosen in this tab yet.
+      if (!walletState.plan.n && !walletState.plan.m && Number.isInteger(data.total) && Number.isInteger(data.threshold)) {
+        walletSetPlan(data.threshold, data.total);
       }
+      walletRenderList();
       walletRenderOutcome();
       const parts = [`Loaded ${added} key(s)`];
       if (already) parts.push(`${already} already in the list`);
@@ -15852,6 +15937,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       walletState.received = null;
       walletState.sentKeys = new Set();
       walletState.walletSends = 0;
+      walletState.plan = { m: 0, n: 0 };
       const input = document.getElementById('walletInput');
       if (input) input.value = '';
       const name = document.getElementById('walletName');
@@ -15931,7 +16017,8 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       byId('walletSaveBtn').addEventListener('click', walletSaveKeys);
       byId('walletStartOverBtn').addEventListener('click', walletStartOver);
       byId('walletQrStopBtn').addEventListener('click', walletStopQr);
-      byId('walletThreshold').addEventListener('change', () => { walletInvalidateBuilt(); walletRenderList(); });
+      byId('walletPlanN').addEventListener('change', () => walletSetPlan(walletState.plan.m, Number(byId('walletPlanN').value) || 0));
+      byId('walletPlanM').addEventListener('change', () => walletSetPlan(Number(byId('walletPlanM').value) || 0, walletState.plan.n));
       byId('walletName').addEventListener('input', walletInvalidateBuilt);
       walletRenderList();
       walletUpdateSendButtons();

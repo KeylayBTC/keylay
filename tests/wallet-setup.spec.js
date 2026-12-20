@@ -82,6 +82,13 @@ async function sendKey(page, text, label) {
 
 const listItems = page => page.locator('#walletKeyList .wallet-key');
 
+// The wallet the group agreed on: "m of n" at the top of the panel.
+async function setPlan(page, m, n) {
+  await openPanel(page);
+  await page.selectOption('#walletPlanN', n ? String(n) : '');
+  await page.selectOption('#walletPlanM', m ? String(m) : '');
+}
+
 const stepState = (page) => page.locator('#walletSteps li').evaluateAll(lis => lis.map(li =>
   `${li.dataset.step}:${li.classList.contains('is-done') ? 'done' : li.classList.contains('is-current') ? 'current' : li.classList.contains('is-other') ? 'other' : 'todo'}`).join(' '));
 
@@ -128,12 +135,22 @@ test.describe('Set up a shared wallet', () => {
     await sendKey(a, ALICE, 'Alice');
     await expect(listItems(b)).toHaveCount(1);
 
+    // Nothing can be built until the agreed wallet is chosen, and then only with all its keys.
+    await expect(b.locator('#walletBuildBtn')).toBeDisabled();
+    await expect(b.locator('#walletBuildHint')).toHaveText('Choose the wallet you agreed on, at the top, first.');
+    await setPlan(b, 2, 3);
+    await setPlan(a, 2, 3);
+    await expect(b.locator('#walletBuildHint')).toHaveText('1 of 3 keys so far.');
     await keepKey(b, BOB, 'Bob (me)');
+    await expect(b.locator('#walletBuildBtn')).toBeDisabled();
+    await expect(b.locator('#walletBuildHint')).toHaveText('2 of 3 keys so far.');
     await keepKey(b, CAROL, 'Carol');
     await expect(listItems(b)).toHaveCount(3);
+    await expect(b.locator('#walletBuildHint')).toHaveText('');
+    await expect(b.locator('#walletSteps li[data-step="keys"]')).toContainText('1 received · 3 of 3 in the list');
+    await expect(b.locator('#walletName')).toHaveAttribute('placeholder', 'Keylay 2of3');
     expect(await stepState(b)).toBe('own:done keys:current build:todo send:todo check:todo');
     expect(await stepState(a)).toBe('own:done keys:other build:other send:current check:todo');
-    await expect(b.locator('#walletThreshold')).toHaveValue('2');
     await b.click('#walletBuildBtn');
 
     await expect(b.locator('#walletBuilt')).toContainText('Keylay 2of3 · 2 of 3 · mainnet');
@@ -166,6 +183,8 @@ test.describe('Set up a shared wallet', () => {
     await expect(a.locator('#walletReceivedDescriptor')).toHaveValue(EXPECTED_DESCRIPTOR);
     for (const fp of ['397a4a50', '70ecd03a', 'c8e3b3d3']) await expect(a.locator('#walletReceived')).toContainText(fp);
     await expect(a.locator('#walletReceived')).toContainText('Check that your fingerprint is in it on your own device.');
+    await expect(a.locator('#walletPlanOk')).toHaveText('✓ It needs 2 of 3 signatures: the wallet you agreed on.');
+    await expect(a.locator('#walletReceived .wallet-safety')).toContainText('and that it needs 2 of 3 signatures, as everyone agreed.');
     await expect(a.locator('#walletReceived')).toContainText('is in this wallet');
     await expect(a.locator('#walletOwnKeyMissing')).toHaveCount(0);
     const received = await downloadText(a, '#walletReceivedDownloadColdcard');
@@ -262,6 +281,7 @@ test.describe('Set up a shared wallet', () => {
     await sendKey(a, ALICE);
     await keepKey(b, BOB);
     await expect(listItems(b)).toHaveCount(2);
+    await setPlan(b, 2, 2);
     await b.click('#walletBuildBtn');
     await expect(b.locator('#walletBuilt')).toContainText('2 of 2');
 
@@ -276,6 +296,8 @@ test.describe('Set up a shared wallet', () => {
 
     await expect(listItems(b)).toHaveCount(2);
     await expect(b.locator('#walletBuilt')).toContainText('2 of 2');
+    await expect(b.locator('#walletPlanM')).toHaveValue('2');
+    await expect(b.locator('#walletPlanN')).toHaveValue('2');
     await close();
   });
 
@@ -317,6 +339,54 @@ test.describe('Set up a shared wallet', () => {
     await close();
   });
 
+  test('a finished wallet that needs other numbers than the agreed one is refused, and the builder can build only the agreed one', async ({ browser }) => {
+    const { a, b, close } = await twoPeers(browser, 'playwright-wallet-plan');
+    await setPlan(a, 2, 3);   // the cosigner agreed on 2 of 3
+
+    // A builder, dishonest or mistaken, builds 1 of 3 from the right three keys. It is a
+    // valid wallet: the cosigner's fingerprint is in it and every device would show the same
+    // addresses. Only the agreed numbers catch it.
+    const wire = (keys, m) => b.evaluate(([keys, m]) => {
+      const w = KeylayWallet.buildWallet({ keys: keys.map(t => KeylayWallet.readKeyExport(t).key), threshold: m });
+      return JSON.stringify({ keylay: 'wallet', v: 1, descriptor: w.descriptor, policy: w.policy, name: w.name });
+    }, [keys, m]);
+    await b.evaluate((msg) => sendEncrypted(msg, 'qr'), await wire([ALICE, BOB, CAROL], 1));
+    await expect(a.locator('#walletPlanMismatch')).toHaveText('This wallet needs 1 of 3 signatures. You agreed on 2 of 3. Don’t use it. Ask the builder why, and agree again before anyone builds.');
+    await expect(a.locator('#walletReceivedDescriptor')).toHaveCount(0);
+    await expect(a.locator('#walletReceived button')).toHaveText(['Close']);
+    expect(await stepState(a)).toContain('send:todo');
+
+    // With no agreed wallet chosen, the same wallet is shown, with a prompt to check it by hand.
+    await a.selectOption('#walletPlanN', '');
+    await expect(a.locator('#walletPlanUnset')).toContainText('make sure 1 of 3 is what everyone agreed');
+    await expect(a.locator('#walletReceivedDescriptor')).toBeVisible();
+    // Choosing it again refuses it again.
+    await setPlan(a, 2, 3);
+    await expect(a.locator('#walletPlanMismatch')).toBeVisible();
+
+    // The honest 2 of 3 is accepted.
+    await b.waitForTimeout(1500);
+    await b.evaluate((msg) => sendEncrypted(msg, 'qr'), await wire([ALICE, BOB, CAROL], 2));
+    await expect(a.locator('#walletPlanOk')).toBeVisible();
+    await expect(a.locator('#walletReceivedDescriptor')).toHaveValue(EXPECTED_DESCRIPTOR);
+
+    // The builder's side: more keys than agreed, Build stays off.
+    await setPlan(b, 2, 2);
+    await keepKey(b, BOB);
+    await keepKey(b, CAROL);
+    await keepKey(b, ALICE);
+    await expect(b.locator('#walletBuildBtn')).toBeDisabled();
+    await expect(b.locator('#walletBuildHint')).toHaveText('The list has 3 keys, but the wallet you agreed on has 2. Remove 1.');
+    await setPlan(b, 2, 3);
+    await b.click('#walletBuildBtn');
+    await expect(b.locator('#walletBuilt')).toContainText('2 of 3');
+    // Changing the agreed wallet afterwards throws the built one away.
+    await b.selectOption('#walletPlanM', '3');
+    await expect(b.locator('#walletBuilt')).toBeHidden();
+    await expect(b.locator('#walletName')).toHaveAttribute('placeholder', 'Keylay 3of3');
+    await close();
+  });
+
   test('a wallet message that fails the consistency check is refused', async ({ browser }) => {
     const { a, b, close } = await twoPeers(browser, 'playwright-wallet-bad-wallet');
     // Right descriptor, wrong policy: the rebuilt wallet would say "2 of 3".
@@ -335,9 +405,9 @@ test.describe('Set up a shared wallet', () => {
 
   test('build errors come from the module unchanged', async ({ browser }) => {
     const { b, close } = await twoPeers(browser, 'playwright-wallet-build-errors');
-    await openPanel(b);
-    await b.click('#walletBuildBtn');
-    await expect(b.locator('#walletBuildError')).toHaveText('A multisig wallet needs at least two keys.');
+    await setPlan(b, 2, 2);
+    await expect(b.locator('#walletBuildBtn')).toBeDisabled();
+    await expect(b.locator('#walletBuildHint')).toHaveText('0 of 2 keys so far.');
 
     await keepKey(b, BOB);
     await readKey(b, BOB);
@@ -356,18 +426,23 @@ test.describe('Set up a shared wallet', () => {
     await sendKey(a, ALICE, 'Alice');
     await keepKey(b, BOB, 'Bob');
     await expect(listItems(b)).toHaveCount(2);
+    await setPlan(b, 2, 3);
     const saved = await downloadText(b, '#walletSaveBtn');
     expect(saved.name).toMatch(/^keylay-wallet-keys-\d{4}-\d{2}-\d{2}\.json$/);
     expect(JSON.parse(saved.text).keys.map(k => k.key)).toEqual([ALICE, BOB]);
+    expect([JSON.parse(saved.text).threshold, JSON.parse(saved.text).total]).toEqual([2, 3]);
 
     b.once('dialog', d => d.accept());
     await b.click('#walletStartOverBtn');
     await expect(listItems(b)).toHaveCount(0);
+    await expect(b.locator('#walletPlanN')).toHaveValue('');
 
     await b.setInputFiles('#walletLoadInput', { name: saved.name, mimeType: 'application/json', buffer: Buffer.from(saved.text) });
     await expect(listItems(b)).toHaveCount(2);
     await expect(listItems(b).first()).toContainText('“Alice”');
     await expect(listItems(b).first()).toContainText('received from your cosigner · loaded from a saved file');
+    await expect(b.locator('#walletPlanN')).toHaveValue('3');
+    await expect(b.locator('#walletPlanM')).toHaveValue('2');
     await close();
   });
 
