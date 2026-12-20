@@ -107,6 +107,9 @@ test.describe('Set up a shared wallet', () => {
     await expect(listItems(b)).toContainText('Device e71df599');
     await expect(listItems(b)).toContainText('received from your cosigner');
     await expect(listItems(b)).toContainText('“Alice”');
+    // Said once, in the panel; not repeated in the status line at the top.
+    await expect(b.getByText(/Received a cosigner key/)).toHaveCount(1);
+    await expect(b.locator('#walletListStatus')).toContainText('Received a cosigner key');
     // Taken as a key, not shown as generic received text.
     expect(await b.evaluate(() => lastReceivedData)).toBeNull();
 
@@ -159,6 +162,7 @@ test.describe('Set up a shared wallet', () => {
     await expect(b.locator('#walletSteps')).toContainText('sent 1 of 2');
 
     await expect(a.locator('#walletReceived')).toBeVisible();
+    await expect(a.locator('#scanStatus')).not.toContainText('Received the finished wallet');
     await expect(a.locator('#walletReceivedDescriptor')).toHaveValue(EXPECTED_DESCRIPTOR);
     for (const fp of ['397a4a50', '70ecd03a', 'c8e3b3d3']) await expect(a.locator('#walletReceived')).toContainText(fp);
     await expect(a.locator('#walletReceived')).toContainText('Check that your fingerprint is in it on your own device.');
@@ -365,6 +369,58 @@ test.describe('Set up a shared wallet', () => {
     await expect(listItems(b).first()).toContainText('“Alice”');
     await expect(listItems(b).first()).toContainText('received from your cosigner · loaded from a saved file');
     await close();
+  });
+
+  test('Passport, Jade, Keystone, and Krux key exports (modeled from their firmware source) read as one multisig key', async ({ browser }) => {
+    // Test keys only: the public test mnemonic's 48'/0'/0'/2' key, laid out as each device's
+    // firmware writes it (see tests/fixtures/wallet-setup/README.md).
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+    await join(page, 'playwright-wallet-devices');
+    await openPanel(page);
+    await page.click('#walletWhereKey > summary');
+    for (const name of ['Passport Core', 'Jade', 'Keystone 3 Pro', 'Krux', 'Trezor, Ledger, BitBox02']) {
+      await expect(page.locator('#walletWhereKey')).toContainText(name);
+    }
+    const EXPECT = "[73c5da0a/48'/0'/0'/2']xpub6DkFAXWQ2dHxq2vatrt9qyA3bXYU4ToWQwCHbf5XB2mSTexcHZCeKS1VZYcPoBd5X8yVcbXFHJR9R8UCVpt82VX1VhR28mCyxUFL4r6KFrf";
+    const scan = async (frames) => {
+      await page.evaluate(() => { scanTarget = 'wallet'; });
+      for (const f of frames) {
+        const keepGoing = await page.evaluate((f) => handleAnimatedQRScan(f), f);
+        if (!keepGoing) break;
+      }
+      await expect(page.locator('#walletKeyCard')).toContainText('Device 73c5da0a · multisig account 0');
+      expect(await page.evaluate(() => walletState.pending && walletState.pending.key && walletState.pending.key.expression)).toBe(EXPECT);
+      expect(await page.evaluate(() => scanTarget)).toBe('relay');
+      await page.click('#walletKeyCard button:has-text("Clear")');
+    };
+    const urFrames = (type, cborHex, textBody, frag) => page.evaluate(([type, cborHex, textBody, frag]) => {
+      const cbor = textBody != null ? KeylayUR.cborBytes(new TextEncoder().encode(textBody)) : KeylayUR.hexToBytes(cborHex);
+      const enc = new KeylayUR.UREncoder(type, cbor, frag, 0);
+      // Extra mixed frames, as a device keeps cycling: with a frame missed, the fountain
+      // decoder can need a few more than the fragment count.
+      return Array.from({ length: enc.fragmentsLength + 8 }, () => enc.nextPart());
+    }, [type, cborHex, textBody, frag]);
+
+    // Passport Core: the multisig JSON inside ur:bytes, animated.
+    const passport = await urFrames('bytes', null, fixture('passport-multisig-export-modeled.json'), 60);
+    expect(passport[0]).toMatch(/^ur:bytes\/1-/);
+    await scan(passport);
+    // Jade: ur:crypto-account, one frame.
+    const jade = await urFrames('crypto-account', fixture('jade-export-xpub-multisig-modeled.cbor.hex').trim(), null, 400);
+    expect(jade[0]).toMatch(/^ur:crypto-account\/[a-z]+$/);
+    await scan(jade.slice(0, 1));
+    // Keystone: ur:crypto-account with use-info, animated, first frame missed.
+    const keystone = await urFrames('crypto-account', fixture('keystone-export-xpub-multisig-modeled.cbor.hex').trim(), null, 40);
+    expect(keystone.length).toBeGreaterThan(3);
+    await scan(keystone.slice(1));
+    // Krux: plain text QR.
+    await scan([fixture('krux-xpub-multisig-modeled.txt').trim()]);
+
+    // Keystone's microSD file, uploaded.
+    await page.setInputFiles('#walletFileInput', { name: '73C5DA0A_P2WSH.json', mimeType: 'application/json', buffer: Buffer.from(fixture('keystone-export-xpub-multisig-sd-modeled.json')) });
+    await expect(page.locator('#walletKeyCard')).toContainText('Device 73c5da0a · multisig account 0');
+    await ctx.close();
   });
 
   test('Scan a QR reads a key export without relaying it, animated UR included', async ({ browser }) => {

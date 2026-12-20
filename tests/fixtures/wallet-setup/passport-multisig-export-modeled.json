@@ -1,0 +1,9 @@
+{
+  "p2sh_deriv": "m/45'",
+  "p2sh": "xpub68jrRzQopSUSiczuqjRwvVn3CFtSEZY6a3jbT66LM3tvt1rXtYT7Udi8dt3m1qj3q8pKZjt7tqrSt7bRN4LD2vSVq1167PSA5AyM31FUHwU",
+  "p2wsh_p2sh_deriv": "m/48'/0'/0'/1'",
+  "p2wsh_p2sh": "Ypub6jUbbRukkGPp4DgJDD4HL2NKkSZ1UPk111mg59XtJRQZHvJ6XqvJzrntik9U4jCFQkgrBqevdKLPMdYZXU9KAGhKpMhW5XujwqiQ7Csmm4Z",
+  "p2wsh_deriv": "m/48'/0'/0'/2'",
+  "p2wsh": "Zpub74Jru6aftwwHxCUCWEvP6DgrfFsdA4U6ZRtQ5i8qJpMcC39yZGv3egBhQfV3MS9pZtH5z8iV5qWkJsK6ESs6mSzt4qvGhzJxPeeVS2e1zUG",
+  "xfp": "73C5DA0A"
+}

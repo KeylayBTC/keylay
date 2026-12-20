@@ -21,6 +21,9 @@ to each other, but a 0.9.x client shows the new key and wallet messages as plain
     included), or uploaded: Coldcard's multisig xpub file, Sparrow's key Export…,
     Nunchuk's multisig key export, SeedSigner's static and animated xpub QR, BlueWallet's
     shared vault key, BSMS files, descriptors, and plain `[fingerprint/path]xpub` lines.
+    Passport Core's multisig export, Jade's and Keystone's multisig xpub QR, Keystone's
+    multisig xpub file, and Krux's multisig xpub QR are read too; their layouts come from
+    each device's firmware source and have not yet been tried on the devices.
     Zpub, Vpub, and similar labels are converted to xpub or tpub.
   - **The person who made an export settles it before it travels.** An export holding
     several keys (a whole wallet's descriptor, for example) asks "Which one is yours?",
@@ -39,7 +42,9 @@ to each other, but a 0.9.x client shows the new key and wallet messages as plain
     everyone checks. It ticks off what this tab has done or received, and leaves
     "everyone checks" to the devices.
   - **"Where do I find my key?"** under Add a key: the menu path to the multisig key
-    export on Coldcard, SeedSigner, Sparrow, Nunchuk, and BlueWallet.
+    export on Coldcard, Passport Core, Jade, SeedSigner, Keystone 3 Pro (Bitcoin-only
+    firmware), Krux, Sparrow, Nunchuk, and BlueWallet, and for Trezor, Ledger, and
+    BitBox02 through Sparrow.
   - **Builds** the one-line descriptor (`/<0;1>/*`), which Sparrow, BlueWallet,
     Coldcard, and Nunchuk import, and Coldcard's setup file. The descriptor can be shown
     as an animated UR or BBQr code, copied, or downloaded. The two-line receive/change
@@ -87,10 +92,12 @@ to each other, but a 0.9.x client shows the new key and wallet messages as plain
 
 - `tools/wallet-setup.mjs` is inlined in `index.html` as `window.KeylayWallet`, the same
   way as the UR codec. `tools/verify-wallet-sync.mjs` checks the two copies match; CI
-  runs it and `tools/wallet-setup-test.mjs` (72 tests).
-- `tests/wallet-setup.spec.js`: 13 end-to-end tests, most with two browsers in one session.
+  runs it and `tools/wallet-setup-test.mjs` (77 tests).
+- `tests/wallet-setup.spec.js`: 14 end-to-end tests, most with two browsers in one session.
   `tests/session.spec.js` checks that both people can send, that the two choices show
   and hide their parts, and that received data survives the other person leaving.
+  Modeled Passport Core, Jade, Keystone, and Krux exports (test keys, laid out from each
+  firmware's source) are in `tests/fixtures/wallet-setup/` and tested end to end.
 - The camera loop moved, unchanged, from the Start Scan handler into `beginCameraScan()`
   so both scan buttons share it.
 

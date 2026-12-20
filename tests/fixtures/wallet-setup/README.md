@@ -21,12 +21,34 @@
 - `sparrow-keystore-export-bsms-modeled.txt` — Sparrow's key export (Settings → key panel →
   Export…), laid out exactly as Sparrow `io/Bip129.java` (`exportKeystore`, checked Dec 10,
   2026) writes it, with the same test keys. Not from a device.
+- `passport-multisig-export-modeled.json` — Passport Core's multisig export (Manage Account →
+  Connect Wallet → Sparrow → Multisig), laid out exactly as Passport firmware
+  `wallets/multisig_json.py` (`create_multisig_json_wallet`, Foundation-Devices/passport2
+  f51b2ca4, checked Dec 19, 2026) writes it: `p2wsh_p2sh`, not Coldcard's `p2sh_p2wsh`, and
+  no `account`. Over QR it travels inside `ur:bytes`. Same test keys. Not from a device.
+- `jade-export-xpub-multisig-modeled.cbor.hex` — the CBOR body of Jade's `ur:crypto-account`
+  (Options → Wallet → Export Xpub, Wallet: Multisig), built as Jade firmware `main/bcur.c`
+  (`bcur_build_cbor_crypto_account`, Blockstream/Jade 6c415a5, checked Dec 19, 2026) builds
+  it: tag 401 (wsh) around one hdkey, no use-info on mainnet. Same test key. Not from a device.
+- `keystone-export-xpub-multisig-modeled.cbor.hex` — the CBOR body of Keystone 3 Pro's
+  multisig `ur:crypto-account` (Bitcoin-only firmware; Wallet Profile → Show/Export xPub →
+  MultiSig Wallet), built as `rust/apps/bitcoin/src/multi_sig/mod.rs`
+  (`export_xpub_by_crypto_account`, KeystoneHQ/keystone3-firmware 500d3aa, checked Dec 19,
+  2026) builds it: is-private false, use-info, origin with depth. Same test key. Not from a device.
+- `keystone-export-xpub-multisig-sd-modeled.json` — the file Keystone saves to microSD from
+  the same screen, laid out as `gui_export_pubkey_widgets.c` (`CreateExportPubkeyComponent`)
+  writes it. The key is written here as an xpub; the module test also tries it as a Zpub,
+  since which one the firmware stores was not settled from the source.
+- `krux-xpub-multisig-modeled.txt` — Krux's xpub QR text with a multisig wallet loaded,
+  as `key.py` (`key_expression`, selfcustody/krux eeef77d, checked Dec 19, 2026) writes it:
+  `[fingerprint/48h/0h/0h/2h]xpub…`. Same test key. Not from a device.
 - `abandon-about-keys.json` — keys at several paths from the public BIP-39 test
   mnemonic, generated with embit (an independent Python library): single-sig,
   nested segwit, Taproot, testnet, a second account, and a Zpub. Stand-ins for
   Sparrow's bare-xpub QR and for wrong-kind exports.
 
-Still needed: a real Coldcard Q export, made from a test seed, to confirm the modeled one.
+Still needed: real exports, made from test seeds, to confirm the modeled ones (Coldcard Q,
+Passport Core, Jade, Keystone, Krux).
 
 | Device / wallet | Export | File here |
 |---|---|---|
@@ -37,3 +59,7 @@ Still needed: a real Coldcard Q export, made from a test seed, to confirm the mo
 | BlueWallet | "share" of one key in a multisig vault | `bluewallet-share-multisig-key.txt` |
 | Sparrow | key Export… (BSMS record) | modeled from Sparrow source: `sparrow-keystore-export-bsms-modeled.txt` |
 | Sparrow | xpub QR (bare xpub, no fingerprint or path) | modeled with `abandon-about-keys.json` |
+| Passport Core | multisig export (`ur:bytes` JSON, or microSD file) | modeled from firmware source: `passport-multisig-export-modeled.json` |
+| Jade | multisig xpub QR (`ur:crypto-account`) | modeled from firmware source: `jade-export-xpub-multisig-modeled.cbor.hex` |
+| Keystone 3 Pro | multisig xpub QR (`ur:crypto-account`) and microSD file | modeled from firmware source: `keystone-export-xpub-multisig-modeled.cbor.hex`, `keystone-export-xpub-multisig-sd-modeled.json` |
+| Krux | xpub QR with a multisig wallet loaded | modeled from firmware source: `krux-xpub-multisig-modeled.txt` |

@@ -39,6 +39,10 @@ fixtures; never fund a wallet built from them.**
 | `wsh(cosigner(...))` lines | UR `crypto-account` as Keylay decodes it (SeedSigner, Keystone) | `auto`; the native-segwit line is used |
 | Coldcard multisig xpub export | `ccxp-XXXXXXXX.json`: `p2sh` (m/45h), `p2sh_p2wsh` (Ypub), `p2wsh` (Zpub), `*_desc` templates, `account`, `xfp` (layout from Coldcard firmware `shared/multisig.py`) | `auto`; the P2WSH key is used, Zpub converted to xpub |
 | Coldcard generic JSON | `{"xfp", "bip48_2": {"deriv", "xpub"}}` | `auto` |
+| Passport Core multisig export | Manage Account → Connect Wallet → Sparrow → Multisig: Coldcard-style JSON with `p2wsh_p2sh` (not `p2sh_p2wsh`) and no `account` (layout from Passport firmware `wallets/multisig_json.py`); `ur:bytes` over QR | `auto`; the P2WSH key is used |
+| Keystone multisig xpub file | Show/Export xPub → MultiSig Wallet → microSD: `p2wsh` first, then `p2sh_p2wsh`, `p2sh`, `account`, `xfp` (layout from `gui_export_pubkey_widgets.c`) | `auto` |
+| Jade, Keystone multisig xpub QR | UR `crypto-account` with one `wsh` key, decoded by Keylay to `wsh([fp/48'/0'/0'/2']xpub…)#…` (layouts from Jade `main/bcur.c` and Keystone `multi_sig/mod.rs`) | `auto` |
+| Krux xpub QR, multisig wallet loaded | `[fp/48h/0h/0h/2h]xpub…` (Krux `key.py`) | `auto` |
 | Sparrow key export | Settings → the key's panel → Export… (BSMS record: `BSMS 1.0`, `00`, `[fp/path]xpub`, label; layout from Sparrow `io/Bip129.java`) | `auto` |
 | SeedSigner animated QR | UR `crypto-account`, decoded by Keylay to `wsh([73899086/48'/0'/0'/2']xpub…)#…` | `auto` |
 | A whole wallet's descriptor | BSMS file, receive/change pair, multipath descriptor, Coldcard setup file, a throwaway "dummy" wallet | `pick` |
@@ -97,7 +101,7 @@ left out. Devices show the addresses.
 ## Run the test
 
 ```bash
-node tools/wallet-setup-test.mjs     # expect: 72 passed, 0 failed
+node tools/wallet-setup-test.mjs     # expect: 77 passed, 0 failed
 node tools/verify-wallet-sync.mjs    # expect: PASS (index.html carries this exact code)
 ```
 

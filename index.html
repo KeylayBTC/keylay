@@ -689,7 +689,12 @@
           <summary>Where do I find my key?</summary>
           <ul>
             <li><strong>Coldcard:</strong> Settings → Multisig Wallets → Export XPUB. It saves a <code>ccxp-….json</code> file to the SD card; upload that file here.</li>
+            <li><strong>Passport Core:</strong> open the account (Primary is account 0) → Manage Account → Connect Wallet → Sparrow → Multisig → QR Code, and press “Scan a QR” here. When Passport then asks for the multisig configuration, back out: that is the finished wallet, which you import later under Settings → Bitcoin → Multisig.</li>
+            <li><strong>Jade:</strong> Options → Wallet → Export Xpub. On the QR screen press Options and set Wallet to Multisig (Script stays Native Segwit), then go back and press “Scan a QR” here.</li>
             <li><strong>SeedSigner:</strong> Seeds → your seed → Export Xpub → Multisig → Native Segwit, then pick your coordinator if asked. Press “Scan a QR” here; animated QR codes work.</li>
+            <li><strong>Keystone 3 Pro</strong> (Bitcoin-only firmware): the wallet button at the top left of the home screen → Show/Export xPub → MultiSig Wallet. Scan the QR, or tap the microSD icon to save a file and upload it here.</li>
+            <li><strong>Krux:</strong> before Load Wallet, press Customize and set Policy Type to Multisig. Then Extended Public Key → XPUB - QR Code.</li>
+            <li><strong>Trezor, Ledger, BitBox02,</strong> or another device Sparrow connects to by USB: in Sparrow, File → New Wallet, set Policy Type to Multi Signature, then on a keystore tab choose Connected Hardware Wallet and import the device. An <strong>Export…</strong> button appears beside its key.</li>
             <li><strong>Sparrow:</strong> in the wallet that holds the key, open Settings, select the key, then <strong>Export…</strong>. The QR button beside the xpub leaves out the fingerprint, so Keylay would ask you for it.</li>
             <li><strong>Nunchuk:</strong> export the key and choose the multisig option.</li>
             <li><strong>BlueWallet:</strong> create a multisig vault (a throwaway 2-of-2 is enough), then share one of its keys. Back up that key's recovery words before deleting anything.</li>
@@ -15673,16 +15678,14 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       const what = KeylayWallet.describeKey(parsed.key);
       wMsg(document.getElementById('walletListStatus'),
         added ? `✓ Received a cosigner key: ${what}.` : `Received ${what} again; it is already in the list.`, added ? 'ok' : 'info');
-      showScanStatus(added
-        ? `✓ Received a cosigner key (${what}). It is in the list under “Set up a shared wallet”.`
-        : `Received a cosigner key that is already in your list (${what}).`, true, false);
+      // No copy of this in the status line at the top: the tab opens by itself, and the
+      // list, its message, and the progress strip already say it.
     }
 
     function walletReceiveWallet(parsed) {
       walletOpenPanel();
       walletState.received = parsed.wallet;
       walletRenderReceived();
-      showScanStatus(`✓ Received the finished wallet (${parsed.wallet.name}, ${parsed.wallet.policy}). It is under “Set up a shared wallet”: check it on your own device before anyone sends money to it.`, true, false);
       const card = document.getElementById('walletReceived');
       if (card && card.scrollIntoView) card.scrollIntoView({ block: 'nearest' });
     }

@@ -216,5 +216,36 @@ ok('bare xpub: the message points Sparrow users to Export… and to the Master f
 r = readKeyExport(fixture('seedsigner-export-xpub-animated-decoded.txt'));
 ok('SeedSigner animated export: the same key as its static export', r.choice === 'auto' && r.key.expression === readKeyExport(SEEDSIGNER).key.expression);
 
+
+// ---- 15. more signers, formats taken from their firmware source (Dec 19) ----
+// Each is filled with the same public test-mnemonic key as the Coldcard fixture.
+// Passport Core, wallets/multisig_json.py create_multisig_json_wallet(): Coldcard-style JSON
+// with p2sh, p2wsh_p2sh (note: not p2sh_p2wsh), p2wsh (Zpub), *_deriv with ', and xfp; no
+// account field. Sent as ur:bytes over QR, or saved as {xfp}-sparrow-multisig.json.
+r = readKeyExport(fixture('passport-multisig-export-modeled.json'));
+ok('Passport Core multisig export (layout from firmware source): picks the P2WSH key, Zpub converted',
+  r.choice === 'auto' && r.key.expression === `[${AA_FP}/48'/0'/0'/2']${WSH0}`, r.message);
+// Keystone 3 Pro (Bitcoin-only firmware), gui_export_pubkey_widgets.c
+// CreateExportPubkeyComponent(): p2wsh first, then p2sh_p2wsh, p2sh, account "0", xfp.
+const KEYSTONE_SD = fixture('keystone-export-xpub-multisig-sd-modeled.json');
+r = readKeyExport(KEYSTONE_SD);
+ok('Keystone multisig xpub file (layout from firmware source): picks the P2WSH key',
+  r.choice === 'auto' && r.key.expression === `[${AA_FP}/48'/0'/0'/2']${WSH0}`, r.message);
+const AA_ZPUB = JSON.parse(fixture('coldcard-ccxp-export-modeled.json')).p2wsh;
+r = readKeyExport(KEYSTONE_SD.replace(WSH0, AA_ZPUB));
+ok('Keystone multisig xpub file with the key written as a Zpub: same key',
+  r.choice === 'auto' && r.key.expression === `[${AA_FP}/48'/0'/0'/2']${WSH0}`, r.message);
+// Krux, key.py key_expression(): [fingerprint/48h/0h/0h/2h]xpub, with h for hardened.
+r = readKeyExport(fixture('krux-xpub-multisig-modeled.txt'));
+ok('Krux multisig xpub QR text (layout from firmware source): one key, read automatically',
+  r.choice === 'auto' && r.key.expression === `[${AA_FP}/48'/0'/0'/2']${WSH0}`, r.message);
+// Jade (bcur.c bcur_build_cbor_crypto_account) and Keystone (rust multi_sig
+// export_xpub_by_crypto_account) both send ur:crypto-account with one wsh key. Keylay's UR
+// decoder turns that into this line (checksum confirmed with an independent Python BIP-380
+// implementation); tests/wallet-setup.spec.js checks the decoding.
+r = readKeyExport(`wsh([${AA_FP}/48'/0'/0'/2']${WSH0})#mjmhwqv9`);
+ok('Jade and Keystone crypto-account, as Keylay decodes it: one key, checksum verified',
+  r.choice === 'auto' && r.key.expression === `[${AA_FP}/48'/0'/0'/2']${WSH0}`, r.message);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
