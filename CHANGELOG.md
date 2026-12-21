@@ -17,6 +17,24 @@ to each other, but a 0.9.x client shows the new key and wallet messages as plain
 - **Set up a shared wallet.** A new section of the session screen collects each
   cosigner's key and builds a native-segwit multisig wallet (`wsh(sortedmulti(...))`,
   2 to 15 keys, mainnet or testnet) without hand-editing text.
+  - **Two ways to build.** *Everyone builds:* every two participants swap their own
+    keys in a session, then each builds the wallet in their own tab, so every key comes
+    from the person it belongs to and no participant chooses another's key (recommended
+    for up to four keys; a 2 of 3 takes three sessions either way). *One builder:* one
+    person collects every key, builds, and sends the finished wallet. When a finished
+    wallet reaches a tab that built its own, Keylay compares the two instead of offering
+    an import, and names any key or number that differs. Neither route is an MSP setup
+    session (MSP assembles in one session of all participants; see spec §6.6 and §14).
+  - **Altered chain codes are refused.** An xpub holds a public key and a chain code
+    (32 bytes that, with the public key, decide every address). A copy with the real
+    public key and a forged chain code passes fingerprint and public-key checks, and every
+    device shows the same addresses, but the key's owner can't sign for them. When a key
+    this tab holds or sent turns up that way, in a received key, a received finished
+    wallet, a key being kept, or a loaded key file, Keylay refuses it and names the key.
+    Building with two such copies is refused with the same reason. The note that "your
+    key is in this wallet" now compares the chain code too. Keylay can't check the chain
+    code of a key it never held; the guide now says why the test spend with each signer
+    matters, since it is the check that catches this.
   - **Reads keys as wallets export them**, pasted, scanned (animated UR and BBQr
     included), or uploaded: Coldcard's multisig xpub file, Sparrow's key Export…,
     Nunchuk's multisig key export, SeedSigner's static and animated xpub QR, BlueWallet's
@@ -38,8 +56,8 @@ to each other, but a 0.9.x client shows the new key and wallet messages as plain
     else" at the top of the session screen. Each shows its own part of the page and hides
     the other; the camera, when on, shows above both. Anything that arrives from the other
     person opens the part that shows it.
-  - **A progress strip**: your key, cosigners' keys, build, send to each cosigner,
-    everyone checks. It ticks off what this tab has done or received, and leaves
+  - **A progress strip**: your key, cosigners' keys, build, send or compare, everyone
+    checks. It ticks off what this tab has done or received, and leaves
     "everyone checks" to the devices.
   - **"Where do I find my key?"** under Add a key: the menu path to the multisig key
     export on Coldcard, Passport Core, Jade, SeedSigner, Keystone 3 Pro (Bitcoin-only
@@ -51,8 +69,9 @@ to each other, but a 0.9.x client shows the new key and wallet messages as plain
     A cosigner's tab refuses a finished wallet that needs a different number of signatures
     or keys, so a builder cannot quietly make it a 1 of 3 or build a 2 of 2 too early. None
     of the other checks catches a lowered threshold: the fingerprints and every device's
-    addresses still match. The progress strip counts the list against the agreed total, and a
-    saved key list keeps the agreed wallet.
+    addresses still match. "Send my key" waits until the agreed wallet is chosen, as MSP
+    requires consent to the terms before a key is sent. The progress strip counts the list
+    against the agreed total, and a saved key list keeps the agreed wallet.
   - **Builds** the one-line descriptor (`/<0;1>/*`), which Sparrow, BlueWallet,
     Coldcard, and Nunchuk import, and Coldcard's setup file. The descriptor can be shown
     as an animated UR or BBQr code, copied, or downloaded. The two-line receive/change
@@ -101,8 +120,11 @@ to each other, but a 0.9.x client shows the new key and wallet messages as plain
 
 - `tools/wallet-setup.mjs` is inlined in `index.html` as `window.KeylayWallet`, the same
   way as the UR codec. `tools/verify-wallet-sync.mjs` checks the two copies match; CI
-  runs it and `tools/wallet-setup-test.mjs` (77 tests).
-- `tests/wallet-setup.spec.js`: 15 end-to-end tests, most with two browsers in one session.
+  runs it and `tools/wallet-setup-test.mjs` (82 tests).
+- `tests/wallet-setup.spec.js`: 17 end-to-end tests, most with two browsers in one session.
+  `tests/fixtures/wallet-setup/forged-chain-code-2of3.json`: a 2 of 3 in which the public
+  test key keeps its public key but carries a forged chain code, with its genuine twin and
+  Coldcard files, for testing Keylay and signing devices.
   `tests/session.spec.js` checks that both people can send, that the two choices show
   and hide their parts, and that received data survives the other person leaving.
   Modeled Passport Core, Jade, Keystone, and Krux exports (test keys, laid out from each

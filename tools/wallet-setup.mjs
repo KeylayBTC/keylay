@@ -94,8 +94,11 @@ const checksum4 = payload => sha256(sha256(payload)).slice(0, 4);
 /**
  * Decode any xpub variant (xpub, tpub, Zpub, Vpub, ...) and check its checksum.
  * @returns {{ network: 'main'|'test', variant: string, depth: number,
- *             childNumber: number, publicKeyHex: string, standard: string }}
+ *             childNumber: number, publicKeyHex: string, chainCodeHex: string,
+ *             standard: string }}
  *          `standard` is the same key re-encoded as xpub (mainnet) or tpub (testnet).
+ *          `chainCodeHex` is the 32-byte chain code, which with the public key decides
+ *          every child key and address; the fingerprint and path are only labels.
  */
 function decodeXpub(text) {
   const raw = base58Decode(text);
@@ -116,6 +119,7 @@ function decodeXpub(text) {
     depth: payload[4],
     childNumber,
     publicKeyHex: toHex(publicKey),
+    chainCodeHex: toHex(payload.slice(13, 45)),
     standard: base58Encode(Uint8Array.from([...std, ...checksum4(std)])),
   };
 }
@@ -159,6 +163,8 @@ function bip48Wsh(steps) {
  * @property {'main'|'test'} network
  * @property {string} expression   "[fingerprint/path]xpub" as it goes in a descriptor
  * @property {string} publicKeyHex for duplicate detection
+ * @property {string} chainCodeHex with publicKeyHex, the key material: a copy of a key whose
+ *                                 public key matches but whose chain code differs is forged
  * @property {boolean} multisigPath true when the path is BIP-48 native-segwit multisig
  * @property {string} context
  * @property {string[]} notes      plain-language warnings to show the person
@@ -180,6 +186,7 @@ function makeKey(fingerprintText, pathText, xpubText, context) {
     fingerprint, path, xpub: decoded.standard, network: decoded.network,
     expression: `[${fingerprint}/${path}]${decoded.standard}`,
     publicKeyHex: decoded.publicKeyHex,
+    chainCodeHex: decoded.chainCodeHex,
     multisigPath: !!bip48, context, notes, enteredByHand: false,
   };
 }
@@ -495,7 +502,14 @@ function buildWallet({ keys, threshold, name = '' }) {
   if (networks.size !== 1) throw new Error('Some keys are mainnet and some are testnet. All keys must be on the same network.');
   const seen = new Map();
   for (const k of keys) {
-    if (seen.has(k.publicKeyHex)) throw new Error(`The same key was added twice (device ${k.fingerprint}). Each cosigner must contribute a different key.`);
+    if (seen.has(k.publicKeyHex)) {
+      // Same public key, different chain code: one copy was altered. Its addresses would be
+      // ones the owner's device cannot sign for, while every fingerprint check still passes.
+      if (seen.get(k.publicKeyHex).chainCodeHex !== k.chainCodeHex) {
+        throw new Error(`Two copies of the same public key (device ${k.fingerprint}) carry different chain codes, so one of them was altered. Don't use either; ask the key's owner to export it again.`);
+      }
+      throw new Error(`The same key was added twice (device ${k.fingerprint}). Each cosigner must contribute a different key.`);
+    }
     seen.set(k.publicKeyHex, k);
   }
   const fps = keys.map(k => k.fingerprint);

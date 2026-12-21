@@ -673,7 +673,7 @@
 
     <!-- Set up a shared wallet (issue #7). Built by the code under "SET UP A SHARED WALLET". -->
     <div id="walletSetup" style="display:none;">
-      <p class="wallet-help">Collect each cosigner's key, build a native-segwit multisig wallet (2 to 15 keys), and send the finished wallet to every cosigner. Only public keys pass through here, and Keylay never shows addresses: each person checks the wallet on their own signing device.</p>
+      <p class="wallet-help">Two ways to make a native-segwit multisig wallet (2 to 15 keys). <strong>Everyone builds:</strong> every two of you swap your own keys in a session, then each person builds the wallet here, so no one chooses another person’s key (best for up to four keys). <strong>One builder:</strong> one person collects every key, builds, and sends the finished wallet to the others. Only public keys pass through here, and Keylay never shows addresses: each person checks the wallet on their own signing device.</p>
       <div id="walletPlanCard" class="wallet-card">
         <h4>The wallet you agreed on</h4>
         <div class="wallet-row">
@@ -689,7 +689,7 @@
         <li data-step="own"><span class="wallet-step-name">Your key</span><span class="wallet-step-note"></span></li>
         <li data-step="keys"><span class="wallet-step-name">Cosigners' keys</span><span class="wallet-step-note"></span></li>
         <li data-step="build"><span class="wallet-step-name">Build</span><span class="wallet-step-note"></span></li>
-        <li data-step="send"><span class="wallet-step-name">Send to each cosigner</span><span class="wallet-step-note"></span></li>
+        <li data-step="send"><span class="wallet-step-name">Send or compare</span><span class="wallet-step-note"></span></li>
         <li data-step="check"><span class="wallet-step-name">Everyone checks</span><span class="wallet-step-note">on their own device</span></li>
       </ol>
 
@@ -11731,8 +11731,11 @@ const checksum4 = payload => sha256(sha256(payload)).slice(0, 4);
 /**
  * Decode any xpub variant (xpub, tpub, Zpub, Vpub, ...) and check its checksum.
  * @returns {{ network: 'main'|'test', variant: string, depth: number,
- *             childNumber: number, publicKeyHex: string, standard: string }}
+ *             childNumber: number, publicKeyHex: string, chainCodeHex: string,
+ *             standard: string }}
  *          `standard` is the same key re-encoded as xpub (mainnet) or tpub (testnet).
+ *          `chainCodeHex` is the 32-byte chain code, which with the public key decides
+ *          every child key and address; the fingerprint and path are only labels.
  */
 function decodeXpub(text) {
   const raw = base58Decode(text);
@@ -11753,6 +11756,7 @@ function decodeXpub(text) {
     depth: payload[4],
     childNumber,
     publicKeyHex: toHex(publicKey),
+    chainCodeHex: toHex(payload.slice(13, 45)),
     standard: base58Encode(Uint8Array.from([...std, ...checksum4(std)])),
   };
 }
@@ -11796,6 +11800,8 @@ function bip48Wsh(steps) {
  * @property {'main'|'test'} network
  * @property {string} expression   "[fingerprint/path]xpub" as it goes in a descriptor
  * @property {string} publicKeyHex for duplicate detection
+ * @property {string} chainCodeHex with publicKeyHex, the key material: a copy of a key whose
+ *                                 public key matches but whose chain code differs is forged
  * @property {boolean} multisigPath true when the path is BIP-48 native-segwit multisig
  * @property {string} context
  * @property {string[]} notes      plain-language warnings to show the person
@@ -11817,6 +11823,7 @@ function makeKey(fingerprintText, pathText, xpubText, context) {
     fingerprint, path, xpub: decoded.standard, network: decoded.network,
     expression: `[${fingerprint}/${path}]${decoded.standard}`,
     publicKeyHex: decoded.publicKeyHex,
+    chainCodeHex: decoded.chainCodeHex,
     multisigPath: !!bip48, context, notes, enteredByHand: false,
   };
 }
@@ -12132,7 +12139,14 @@ function buildWallet({ keys, threshold, name = '' }) {
   if (networks.size !== 1) throw new Error('Some keys are mainnet and some are testnet. All keys must be on the same network.');
   const seen = new Map();
   for (const k of keys) {
-    if (seen.has(k.publicKeyHex)) throw new Error(`The same key was added twice (device ${k.fingerprint}). Each cosigner must contribute a different key.`);
+    if (seen.has(k.publicKeyHex)) {
+      // Same public key, different chain code: one copy was altered. Its addresses would be
+      // ones the owner's device cannot sign for, while every fingerprint check still passes.
+      if (seen.get(k.publicKeyHex).chainCodeHex !== k.chainCodeHex) {
+        throw new Error(`Two copies of the same public key (device ${k.fingerprint}) carry different chain codes, so one of them was altered. Don't use either; ask the key's owner to export it again.`);
+      }
+      throw new Error(`The same key was added twice (device ${k.fingerprint}). Each cosigner must contribute a different key.`);
+    }
     seen.set(k.publicKeyHex, k);
   }
   const fps = keys.map(k => k.fingerprint);
@@ -15175,9 +15189,10 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       pending: null,        // the export being read: { result, key, label, origin }
       built: null,          // buildWallet() result; cleared whenever the list or settings change
       received: null,       // a finished wallet received from the peer (buildWallet() result)
-      sentKeys: new Set(),  // publicKeyHex of keys this tab sent with "Send my key"
+      sentKeys: new Map(),  // publicKeyHex -> key, for keys this tab sent with "Send my key"
       walletSends: 0,       // times the current built wallet was sent ("Send the finished wallet")
       plan: { m: 0, n: 0 }, // the wallet the group agreed on (m of n); 0 = not chosen yet
+      matched: false,       // a cosigner's own build arrived and matched this tab's build
     };
     let walletQrTimer = null;
 
@@ -15235,6 +15250,14 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       document.querySelectorAll('[data-wallet-send]').forEach(b => { b.style.display = can ? 'inline-block' : 'none'; });
       const hint = can ? '' : walletSendHint();
       document.querySelectorAll('.wallet-send-hint').forEach(h => { h.textContent = hint; h.style.display = hint ? 'block' : 'none'; });
+      // A key leaves only after this person has said which wallet it is for.
+      const keyBtn = document.getElementById('walletSendKeyBtn');
+      const planHint = document.getElementById('walletSendKeyPlanHint');
+      if (keyBtn) keyBtn.disabled = !walletPlanSet();
+      if (planHint) {
+        planHint.textContent = can && !walletPlanSet() ? 'Send my key works once you choose the wallet you agreed on, at the top.' : '';
+        planHint.style.display = planHint.textContent ? 'block' : 'none';
+      }
     }
 
     // ---------- reading a key export ----------
@@ -15312,7 +15335,8 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
 
       if (p.key) {
         const k = p.key;
-        const inList = walletState.keys.some(e => e.key.publicKeyHex === k.publicKeyHex);
+        const clash = walletListConflict(k);
+        const inList = !clash && walletState.keys.some(e => e.key.publicKeyHex === k.publicKeyHex);
         const labelInput = wEl('input', { type: 'text', class: 'wallet-input', id: 'walletKeyLabel', maxlength: String(WALLET_LABEL_MAX), placeholder: 'e.g. Alice', autocomplete: 'off' });
         labelInput.value = p.label || '';
         labelInput.addEventListener('input', () => { p.label = labelInput.value; });
@@ -15320,16 +15344,19 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
         const keepBtn = wButton(inList ? 'In this tab’s list' : 'Keep this key here', 'btn-secondary', walletKeepKey, 'walletKeepBtn');
         if (inList) keepBtn.disabled = true;
         const sendBtn = wButton('Send my key', 'btn-primary', walletSendKey, 'walletSendKeyBtn');
+        const clashNote = clash ? wEl('div', { class: 'wallet-msg wallet-msg-error', id: 'walletKeyAltered', text: `Your list already has this public key (device ${clash.key.fingerprint}) with a different chain code, so ${WALLET_ALTERED_COPY}` }) : null;
         sendBtn.setAttribute('data-wallet-send', '');
         out.appendChild(wEl('div', { class: 'wallet-key', id: 'walletKeyCard' }, [
           walletKeyDetails(k),
           k.enteredByHand ? wEl('span', { class: 'wallet-tag wallet-tag-warn', text: 'entered by hand' }) : null,
           walletState.sentKeys.has(k.publicKeyHex) ? wEl('span', { class: 'wallet-tag', text: 'sent from this tab' }) : null,
+          clashNote,
           ...walletNotes(k.notes),
           wEl('div', { class: 'wallet-row' }, [wEl('label', { for: 'walletKeyLabel', text: 'Label (optional)' }), labelInput]),
           wEl('div', { class: 'wallet-row' }, [sendBtn, keepBtn, wButton('Clear', 'btn-secondary', walletClearIntake)]),
           wEl('div', { class: 'wallet-note wallet-send-hint' }),
-          wEl('p', { class: 'wallet-note', text: 'Send my key: sends this one key to your cosigner. Keep this key here: adds it to the list below without sending it (the builder needs this for their own key).' }),
+          wEl('div', { class: 'wallet-note', id: 'walletSendKeyPlanHint' }),
+          wEl('p', { class: 'wallet-note', text: 'Send my key: sends this one key to the person in this session. Keep this key here: adds it to the list below without sending it. Anyone who builds needs their own key in the list, so if everyone builds, do both.' }),
           status,
         ]));
         walletUpdateSendButtons();
@@ -15383,6 +15410,13 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
 
     // ---------- the list of keys ----------
 
+    // An entry in the list with this key's public key but a different chain code: one of the
+    // two copies was altered (see walletAlteredKeys). Returns that entry, or null.
+    function walletListConflict(key) {
+      return walletState.keys.find(e => e.key.publicKeyHex === key.publicKeyHex && e.key.chainCodeHex !== key.chainCodeHex) || null;
+    }
+    const WALLET_ALTERED_COPY = 'one of the two copies was altered (same public key, different chain code). Don’t use either; ask the key’s owner to export it again.';
+
     function walletAddToList(key, label, source, byHand, loaded) {
       if (walletState.keys.some(e => e.key.publicKeyHex === key.publicKeyHex)) return false;
       walletState.keys.push({ key, label: cleanPeerLabel(label, WALLET_LABEL_MAX), source, byHand: !!byHand, loaded: !!loaded });
@@ -15393,6 +15427,11 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
     function walletKeepKey() {
       const p = walletState.pending;
       if (!p || !p.key) return;
+      const clash = walletListConflict(p.key);
+      if (clash) {
+        wMsg(document.getElementById('walletKeyStatus'), `Not kept: the list already has this public key (device ${clash.key.fingerprint}), and ${WALLET_ALTERED_COPY}`, 'error');
+        return;
+      }
       const added = walletAddToList(p.key, p.label || '', 'mine', p.key.enteredByHand);
       walletRenderList();
       walletRenderOutcome();
@@ -15405,6 +15444,10 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       const p = walletState.pending;
       if (!p || !p.key) return;
       const status = document.getElementById('walletKeyStatus');
+      if (!walletPlanSet()) {
+        wMsg(status, 'Choose the wallet you agreed on, at the top, before sending your key.', 'error');
+        return;
+      }
       const label = cleanPeerLabel(p.label || '', WALLET_LABEL_MAX);
       const message = { keylay: 'key', v: 1, key: p.key.expression };
       if (label) message.label = label;
@@ -15415,7 +15458,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
         wMsg(status, `❌ Not sent: ${e.message}`, 'error');
         return;
       }
-      walletState.sentKeys.add(p.key.publicKeyHex);
+      walletState.sentKeys.set(p.key.publicKeyHex, p.key);
       walletRenderSteps();
       wMsg(status, `✓ Sent your key (${KeylayWallet.describeKey(p.key)}), encrypted. It appears in your cosigner's list under “Set up a shared wallet”.`, 'ok');
     }
@@ -15469,6 +15512,24 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       return p.n >= 2 && p.m >= 2 && p.m <= p.n;
     }
 
+    // Keys in wallet `w` whose public key is one this tab holds or sent, but whose chain code
+    // differs. The chain code decides every address; with the real public key and a forged
+    // chain code the fingerprint and public-key checks pass, every device shows the same
+    // addresses, and the owner's device cannot sign for any of them. Keylay can see this only
+    // for keys it got from their owner (or that are this person's own).
+    function walletAlteredKeys(w) {
+      if (!w) return [];
+      const known = new Map();
+      for (const e of walletState.keys) known.set(e.key.publicKeyHex, { key: e.key, label: e.label || '', mine: e.source === 'mine' });
+      for (const [pk, key] of walletState.sentKeys) if (!known.has(pk)) known.set(pk, { key, label: '', mine: true });
+      const out = [];
+      for (const k of w.keys) {
+        const ref = known.get(k.publicKeyHex);
+        if (ref && ref.key.chainCodeHex !== k.chainCodeHex) out.push({ key: k, ref });
+      }
+      return out;
+    }
+
     // true / false when a plan is set, null when none is.
     function walletPlanMatches(w) {
       if (!walletPlanSet() || !w) return null;
@@ -15510,6 +15571,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       n = Number.isInteger(n) && n >= 2 && n <= WALLET_PLAN_MAX ? n : 0;
       m = Number.isInteger(m) && m >= 2 && (!n || m <= n) ? m : 0;
       walletState.plan = { m, n };
+      walletUpdateSendButtons();
       if (`${m}/${n}` === before) return;
       const b = walletState.built;
       if (b && walletPlanMatches(b) !== true) walletInvalidateBuilt();
@@ -15521,6 +15583,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       if (!walletState.built) return;
       walletState.built = null;
       walletState.walletSends = 0;
+      walletState.matched = false;
       walletRenderBuilt();
     }
 
@@ -15534,7 +15597,9 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       const received = walletState.keys.filter(e => e.source === 'received').length;
       const built = walletState.built;
       // A finished wallet that doesn't match the agreed one was refused; it counts for nothing.
-      const got = walletState.received && walletPlanMatches(walletState.received) !== false ? walletState.received : null;
+      // In a tab with its own build, an arriving wallet is a comparison, not an import.
+      const got = !walletState.built && walletState.received && walletPlanMatches(walletState.received) !== false
+        && !walletAlteredKeys(walletState.received).length ? walletState.received : null;
       const cosigners = built ? built.keys.length - 1 : 0;
       // Someone who sent their key and keeps none here is a cosigner, not the builder.
       const cosignerOnly = sent > 0 && mine === 0 && !built;
@@ -15547,8 +15612,10 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
         },
         build: { done: !!built || !!got, other: cosignerOnly && !got, note: cosignerOnly ? byBuilder : (built ? built.policy : '') },
         send: {
-          done: !!got || (!!built && walletState.walletSends >= cosigners),
-          note: got ? 'received' : (built ? `sent ${walletState.walletSends} of ${cosigners}` : (cosignerOnly ? 'waiting for the finished wallet' : '')),
+          done: !!got || (!!built && (walletState.walletSends >= cosigners || walletState.matched)),
+          note: got ? 'received' : (built
+            ? [`sent ${walletState.walletSends} of ${cosigners}`, walletState.matched ? 'a cosigner’s build matched' : ''].filter(Boolean).join(' · ')
+            : (cosignerOnly ? 'waiting for the finished wallet' : '')),
         },
         check: { done: false, note: 'on their own device' },
       };
@@ -15572,6 +15639,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       const keys = walletState.keys.map(e => e.key);
       const name = document.getElementById('walletName').value;
       walletState.walletSends = 0;
+      walletState.matched = false;
       if (!walletPlanSet() || keys.length !== walletState.plan.n) {
         walletState.built = null;
         walletRenderPlan();
@@ -15675,12 +15743,12 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       sendBtn.setAttribute('data-wallet-send', '');
       card.appendChild(wEl('div', null, [
         wEl('h4', { text: `Wallet built: ${w.name} · ${w.policy} · ${walletNetworkName(w.network)}` }),
-        wEl('p', { class: 'wallet-help', text: 'You pressed Build, so you are this wallet’s coordinator: send it to every cosigner. Keys, sorted as in the descriptor:' }),
+        wEl('p', { class: 'wallet-help', text: 'If you are the only builder, send this to every cosigner. If everyone is building their own, sending is optional: a cosigner who has built theirs sees whether the two match. Keys, sorted as in the descriptor:' }),
         walletFingerprintList(w, labelFor),
         ...w.keys.flatMap(k => walletNotes(k.notes.filter(n => /more than one key/.test(n)))),
         walletSafetyBlock(w),
         walletOutputs(w, 'walletBuilt'),
-        wEl('h4', { text: '3. Send it to your cosigners' }),
+        wEl('h4', { text: '3. Send it, or compare' }),
         wEl('div', { class: 'wallet-row' }, [sendBtn]),
         wEl('div', { class: 'wallet-note wallet-send-hint' }),
         wEl('div', { class: 'wallet-msg', id: 'walletBuiltStatus' }),
@@ -15737,6 +15805,11 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
 
     function walletReceiveKey(parsed) {
       walletOpenPanel();
+      const clash = walletListConflict(parsed.key);
+      if (clash) {
+        wMsg(document.getElementById('walletListStatus'), `Refused a key from your cosigner: your list already has its public key (device ${clash.key.fingerprint}), and ${WALLET_ALTERED_COPY}`, 'error');
+        return;
+      }
       const added = walletAddToList(parsed.key, parsed.label, 'received', parsed.byHand);
       walletRenderList();
       walletRenderOutcome();
@@ -15750,6 +15823,8 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
     function walletReceiveWallet(parsed) {
       walletOpenPanel();
       walletState.received = parsed.wallet;
+      if (walletState.built && walletState.built.descriptor === parsed.wallet.descriptor) walletState.matched = true;
+      // (a byte-for-byte match can't carry an altered key: the build used this tab's own copies)
       walletRenderReceived();
       const card = document.getElementById('walletReceived');
       if (card && card.scrollIntoView) card.scrollIntoView({ block: 'nearest' });
@@ -15765,6 +15840,61 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       if (!w) { card.style.display = 'none'; return; }
       card.style.display = 'block';
       const closeRow = () => wEl('div', { class: 'wallet-row' }, [wButton('Close', 'btn-secondary', () => { walletState.received = null; walletRenderReceived(); })]);
+
+      // A key this tab holds or sent, with the right public key and a different chain code, is
+      // refused outright: no descriptor, no downloads, nothing to register.
+      const altered = walletAlteredKeys(w);
+      if (altered.length) {
+        const who = ({ key, ref }) => {
+          const name = ref.mine ? 'your key' : `the key${ref.label ? ` “${ref.label}”` : ''} you received from its owner`;
+          return `${name} (device ${key.fingerprint})`;
+        };
+        card.appendChild(wEl('div', null, [
+          wEl('h4', { text: `Refused a finished wallet from your cosigner: ${w.name}` }),
+          wEl('div', { class: 'wallet-msg wallet-msg-error', id: 'walletAlteredKey', text: `This wallet contains ${altered.map(who).join(' and ')} with the right public key but a different chain code than the copy in this tab. The chain code decides every address, so that key’s device can’t sign for any address in this wallet, even though the fingerprints and every device’s addresses would still match. Someone altered the key. Don’t use or register this wallet; ask the builder why.` }),
+          wEl('p', { class: 'wallet-help', text: 'Fingerprints of the keys in it:' }),
+          walletFingerprintList(w),
+          closeRow(),
+        ]));
+        return;
+      }
+
+      // This tab built its own: compare the two instead of offering an import. Builds from
+      // the same keys and numbers are identical byte for byte, so any difference is real.
+      const mine = walletState.built;
+      if (mine) {
+        if (mine.descriptor === w.descriptor) {
+          card.appendChild(wEl('div', null, [
+            wEl('h4', { text: `A cosigner’s build arrived: ${w.name} · ${w.policy}` }),
+            wEl('div', { class: 'wallet-msg wallet-msg-ok', id: 'walletCompareSame', text: `✓ Same wallet as the one you built: ${w.policy}, the same ${w.keys.length} keys.` }),
+            w.name !== mine.name ? wEl('p', { class: 'wallet-note', text: `Its name is “${w.name}”; yours is “${mine.name}”. A name doesn’t change the wallet.` }) : null,
+            wEl('p', { class: 'wallet-help', text: 'This compares what two copies of Keylay built. It doesn’t replace the check on your devices: before anyone sends money, everyone compares the whole first receive address on their own signing device.' }),
+            closeRow(),
+          ]));
+          return;
+        }
+        const label = k => { const e = walletState.keys.find(x => x.key.publicKeyHex === k.publicKeyHex); return e && e.label ? ` “${e.label}”` : ''; };
+        const theirs = new Map(w.keys.map(k => [k.publicKeyHex, k]));
+        const ours = new Map(mine.keys.map(k => [k.publicKeyHex, k]));
+        const onlyOurs = mine.keys.filter(k => !theirs.has(k.publicKeyHex));
+        const onlyTheirs = w.keys.filter(k => !ours.has(k.publicKeyHex));
+        const relabeled = mine.keys.filter(k => theirs.has(k.publicKeyHex) && theirs.get(k.publicKeyHex).expression !== k.expression
+          && theirs.get(k.publicKeyHex).chainCodeHex === k.chainCodeHex);
+        const lines = [];
+        if (mine.policy !== w.policy) lines.push(`Yours needs ${mine.policy} signatures; theirs needs ${w.policy}.`);
+        if (mine.network !== w.network) lines.push(`Yours is for ${walletNetworkName(mine.network)}; theirs is for ${walletNetworkName(w.network)}.`);
+        for (const k of onlyOurs) lines.push(`Only in yours: ${KeylayWallet.describeKey(k)}${label(k)}.`);
+        for (const k of onlyTheirs) lines.push(`Only in theirs: ${KeylayWallet.describeKey(k)}.`);
+        for (const k of relabeled) lines.push(`The same key${label(k)}, recorded with a different fingerprint or path: yours ${k.expression.split(']')[0]}], theirs ${theirs.get(k.publicKeyHex).expression.split(']')[0]}].`);
+        if (!lines.length) lines.push('The two descriptors differ, but Keylay couldn’t name the difference.');
+        card.appendChild(wEl('div', null, [
+          wEl('h4', { text: `A cosigner’s build arrived: ${w.name} · ${w.policy}` }),
+          wEl('div', { class: 'wallet-msg wallet-msg-error', id: 'walletCompareDifferent', text: '✗ Different from the wallet you built. Don’t fund either until you find out why.' }),
+          wEl('ul', { class: 'wallet-fingerprints', id: 'walletCompareLines' }, lines.map(t => wEl('li', { text: t }))),
+          closeRow(),
+        ]));
+        return;
+      }
 
       // A wallet that needs a different number of signatures or keys than the one agreed
       // is refused: no descriptor, no downloads, nothing to import.
@@ -15783,8 +15913,8 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
 
       // A tab that kept or sent this person's own key can catch one mistake early: the
       // wallet doesn't contain it. Their own device is still the check that counts.
-      const own = new Set([...walletState.sentKeys, ...walletState.keys.filter(e => e.source === 'mine').map(e => e.key.publicKeyHex)]);
-      const ownInWallet = w.keys.filter(k => own.has(k.publicKeyHex));
+      const own = new Map([...walletState.sentKeys, ...walletState.keys.filter(e => e.source === 'mine').map(e => [e.key.publicKeyHex, e.key])]);
+      const ownInWallet = w.keys.filter(k => own.has(k.publicKeyHex) && own.get(k.publicKeyHex).chainCodeHex === k.chainCodeHex);
       let ownNote = null;
       if (own.size && !ownInWallet.length) {
         ownNote = wEl('div', { class: 'wallet-msg wallet-msg-error', id: 'walletOwnKeyMissing', text: 'None of the keys you sent or kept in this tab is in this wallet. Don’t use it until the builder explains why.' });
@@ -15913,6 +16043,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
         if (!r || r.choice !== 'auto' || r.key.expression !== entry.key) { problems.push(`Key ${i + 1} could not be read.`); return; }
         const source = entry.source === 'received' ? 'received' : 'mine';
         const label = typeof entry.label === 'string' ? entry.label : '';
+        if (walletListConflict(r.key)) { problems.push(`Key ${i + 1} was not loaded: ${WALLET_ALTERED_COPY}`); return; }
         if (walletAddToList(r.key, label, source, entry.byHand === true, true)) added++; else already++;
       });
       const name = document.getElementById('walletName');
@@ -15935,7 +16066,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       walletState.pending = null;
       walletState.built = null;
       walletState.received = null;
-      walletState.sentKeys = new Set();
+      walletState.sentKeys = new Map();
       walletState.walletSends = 0;
       walletState.plan = { m: 0, n: 0 };
       const input = document.getElementById('walletInput');

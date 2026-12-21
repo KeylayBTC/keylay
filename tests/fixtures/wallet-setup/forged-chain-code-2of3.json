@@ -1,0 +1,30 @@
+{
+  "description": "A 2-of-3 wallet in which one key keeps its real public key but carries a forged chain code. A signer holding that key's seed must refuse to register or verify the forged wallet, because none of its addresses are ones the seed can sign for. TEST KEYS ONLY: never send money to either wallet.",
+  "test_seed": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+  "victim": {
+    "fingerprint": "73c5da0a",
+    "path": "m/48'/0'/0'/2'",
+    "public_key": "021a3bf5fbf737d0f36993fd46dc4913093beb532d654fe0dfd98bd27585dc9f29"
+  },
+  "genuine_xpub": "xpub6DkFAXWQ2dHxq2vatrt9qyA3bXYU4ToWQwCHbf5XB2mSTexcHZCeKS1VZYcPoBd5X8yVcbXFHJR9R8UCVpt82VX1VhR28mCyxUFL4r6KFrf",
+  "genuine_chain_code": "bba0c7ca160a870efeb940ab90d0f4284fea1b5e0d2117677e823fc37e2d5763",
+  "forged_xpub": "xpub6DkFAXWQ2dHxoRw1cyCE8MscPnLUZ6PGN4E1ZEs92cNZ1Uabv4MJ5p2U1LFgkXVeumMVQ2YR3GeTNonxtaZHUiU1UJXQCAhMj3gqJLvYnW8",
+  "forged_chain_code": "1a967b400470088a46564dbef547918aff4560d802f3b3125fd1270450772d05",
+  "how_forged": "forged chain code = SHA-256 of the ASCII text \"Keylay test vector: forged chain code\"; every other byte of the xpub (version, depth, parent fingerprint, child number, public key) is unchanged, and the base58check checksum is recomputed. Built in Python independently of Keylay's code.",
+  "other_keys": [
+    "[397a4a50/48'/0'/0'/2']xpub6EsnL4EEJsStRbt9DL8ykLJYXWC1VCH7xh2Qn3amtcxRYYk1Xc4eTNpM2iwquBKjzbH6Y5M1SD3CB2W2eh14Nqrz24PuFVKQ7p1hmc8txS7",
+    "[c8e3b3d3/48'/0'/0'/2']xpub6Di4UNDukEWM6HJBwyTtRx3gzHoxjNCqJTuKk8LEk4dwMxsDobtch6x7sy1V9K4UcJiF8EAMWLSkvQSVUtd8k8k12vWeNQy16Lm18mAYBXy"
+  ],
+  "threshold": 2,
+  "descriptor_genuine": "wsh(sortedmulti(2,[397a4a50/48'/0'/0'/2']xpub6EsnL4EEJsStRbt9DL8ykLJYXWC1VCH7xh2Qn3amtcxRYYk1Xc4eTNpM2iwquBKjzbH6Y5M1SD3CB2W2eh14Nqrz24PuFVKQ7p1hmc8txS7/<0;1>/*,[73c5da0a/48'/0'/0'/2']xpub6DkFAXWQ2dHxq2vatrt9qyA3bXYU4ToWQwCHbf5XB2mSTexcHZCeKS1VZYcPoBd5X8yVcbXFHJR9R8UCVpt82VX1VhR28mCyxUFL4r6KFrf/<0;1>/*,[c8e3b3d3/48'/0'/0'/2']xpub6Di4UNDukEWM6HJBwyTtRx3gzHoxjNCqJTuKk8LEk4dwMxsDobtch6x7sy1V9K4UcJiF8EAMWLSkvQSVUtd8k8k12vWeNQy16Lm18mAYBXy/<0;1>/*))#fxrssdmq",
+  "descriptor_forged": "wsh(sortedmulti(2,[397a4a50/48'/0'/0'/2']xpub6EsnL4EEJsStRbt9DL8ykLJYXWC1VCH7xh2Qn3amtcxRYYk1Xc4eTNpM2iwquBKjzbH6Y5M1SD3CB2W2eh14Nqrz24PuFVKQ7p1hmc8txS7/<0;1>/*,[73c5da0a/48'/0'/0'/2']xpub6DkFAXWQ2dHxoRw1cyCE8MscPnLUZ6PGN4E1ZEs92cNZ1Uabv4MJ5p2U1LFgkXVeumMVQ2YR3GeTNonxtaZHUiU1UJXQCAhMj3gqJLvYnW8/<0;1>/*,[c8e3b3d3/48'/0'/0'/2']xpub6Di4UNDukEWM6HJBwyTtRx3gzHoxjNCqJTuKk8LEk4dwMxsDobtch6x7sy1V9K4UcJiF8EAMWLSkvQSVUtd8k8k12vWeNQy16Lm18mAYBXy/<0;1>/*))#lyvdx0tw",
+  "coldcard_file_genuine": "# Multisig setup file created by Keylay (keylay.org)\n#\nName: Keylay genuine\nPolicy: 2 of 3\nDerivation: m/48'/0'/0'/2'\nFormat: P2WSH\n\n397A4A50: xpub6EsnL4EEJsStRbt9DL8ykLJYXWC1VCH7xh2Qn3amtcxRYYk1Xc4eTNpM2iwquBKjzbH6Y5M1SD3CB2W2eh14Nqrz24PuFVKQ7p1hmc8txS7\n73C5DA0A: xpub6DkFAXWQ2dHxq2vatrt9qyA3bXYU4ToWQwCHbf5XB2mSTexcHZCeKS1VZYcPoBd5X8yVcbXFHJR9R8UCVpt82VX1VhR28mCyxUFL4r6KFrf\nC8E3B3D3: xpub6Di4UNDukEWM6HJBwyTtRx3gzHoxjNCqJTuKk8LEk4dwMxsDobtch6x7sy1V9K4UcJiF8EAMWLSkvQSVUtd8k8k12vWeNQy16Lm18mAYBXy\n",
+  "coldcard_file_forged": "# Multisig setup file created by Keylay (keylay.org)\n#\nName: Keylay forged\nPolicy: 2 of 3\nDerivation: m/48'/0'/0'/2'\nFormat: P2WSH\n\n397A4A50: xpub6EsnL4EEJsStRbt9DL8ykLJYXWC1VCH7xh2Qn3amtcxRYYk1Xc4eTNpM2iwquBKjzbH6Y5M1SD3CB2W2eh14Nqrz24PuFVKQ7p1hmc8txS7\n73C5DA0A: xpub6DkFAXWQ2dHxoRw1cyCE8MscPnLUZ6PGN4E1ZEs92cNZ1Uabv4MJ5p2U1LFgkXVeumMVQ2YR3GeTNonxtaZHUiU1UJXQCAhMj3gqJLvYnW8\nC8E3B3D3: xpub6Di4UNDukEWM6HJBwyTtRx3gzHoxjNCqJTuKk8LEk4dwMxsDobtch6x7sy1V9K4UcJiF8EAMWLSkvQSVUtd8k8k12vWeNQy16Lm18mAYBXy\n",
+  "checksums_checked": "Both descriptor checksums were confirmed with an independent Python BIP-380 implementation.",
+  "expect": {
+    "signer_with_test_seed": "accepts descriptor_genuine; refuses descriptor_forged (wrong chain code for its own key)",
+    "keylay_tab_holding_the_genuine_key": "refuses descriptor_forged as a finished wallet and names the altered key",
+    "buildWallet_with_both_copies": "refuses: two copies of the same public key carry different chain codes"
+  },
+  "other_keys_source": "the 2-of-3 assembly vector, msp-assembly-2of3.json (MSP vectors/v1/assembly.json)"
+}

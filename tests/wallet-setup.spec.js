@@ -73,7 +73,10 @@ async function keepKey(page, text, label) {
   await expect(page.locator('#walletKeyStatus')).toContainText('Kept in this tab');
 }
 
+// Sends one key. A key can leave only after the agreed wallet is chosen (MSP §6.6 consent);
+// tests that don't care which wallet choose 2 of 3.
 async function sendKey(page, text, label) {
+  if (!(await page.locator('#walletPlanN').inputValue())) await setPlan(page, 2, 3);
   await readKey(page, text);
   if (label) await page.fill('#walletKeyLabel', label);
   await page.click('#walletSendKeyBtn');
@@ -104,6 +107,11 @@ test.describe('Set up a shared wallet', () => {
     await expect(a.locator('#walletKeyCard')).toContainText('Device e71df599 · multisig account 0');
     await expect(a.locator('#walletKeyCard')).toContainText("m/48'/0'/0'/2'");
     await a.fill('#walletKeyLabel', 'Alice');
+    // No key leaves before this person has said which wallet it is for.
+    await expect(a.locator('#walletSendKeyBtn')).toBeDisabled();
+    await expect(a.locator('#walletSendKeyPlanHint')).toHaveText('Send my key works once you choose the wallet you agreed on, at the top.');
+    await setPlan(a, 2, 3);
+    await expect(a.locator('#walletSendKeyPlanHint')).toBeHidden();
     await a.click('#walletSendKeyBtn');
     await expect(a.locator('#walletKeyStatus')).toContainText('Sent your key');
 
@@ -227,6 +235,7 @@ test.describe('Set up a shared wallet', () => {
 
   test('an export with several keys forces a pick before anything is sent', async ({ browser }) => {
     const { a, b, close } = await twoPeers(browser, 'playwright-wallet-pick');
+    await setPlan(a, 2, 3);
     await readKey(a, vector.expect.descriptor_template);
     await expect(a.locator('#walletPickCard')).toContainText('This export holds 3 keys. Which one is yours?');
     await expect(a.locator('#walletSendKeyBtn')).toHaveCount(0);
@@ -241,6 +250,7 @@ test.describe('Set up a shared wallet', () => {
 
   test('a bare xpub forces the fingerprint step and is marked entered by hand', async ({ browser }) => {
     const { a, b, close } = await twoPeers(browser, 'playwright-wallet-bare-xpub');
+    await setPlan(a, 2, 3);
     const bare = abandon.keys["m/48'/0'/0'/2'"];
     await readKey(a, bare);
     await expect(a.locator('#walletCompleteCard')).toContainText(walletModule.readKeyExport(bare).message);
@@ -384,6 +394,98 @@ test.describe('Set up a shared wallet', () => {
     await b.selectOption('#walletPlanM', '3');
     await expect(b.locator('#walletBuilt')).toBeHidden();
     await expect(b.locator('#walletName')).toHaveAttribute('placeholder', 'Keylay 3of3');
+    await close();
+  });
+
+  test('everyone builds: two people who built their own wallets compare them, and a difference is named', async ({ browser }) => {
+    const { a, b, close } = await twoPeers(browser, 'playwright-wallet-everyone-builds');
+    // A 2 of 3 where everyone builds. In real use each pair meets in its own session; here A
+    // and B swap their own keys, and each keeps Carol's as if from their session with her.
+    await setPlan(a, 2, 3);
+    await setPlan(b, 2, 3);
+    await readKey(a, ALICE);
+    await a.click('#walletKeepBtn');
+    await a.click('#walletSendKeyBtn');
+    await expect(listItems(b)).toHaveCount(1);
+    await b.waitForTimeout(1500);
+    await readKey(b, BOB);
+    await b.click('#walletKeepBtn');
+    await b.click('#walletSendKeyBtn');
+    await expect(listItems(a)).toHaveCount(2);
+    await keepKey(a, CAROL);
+    await keepKey(b, CAROL);
+    await a.click('#walletBuildBtn');
+    await b.click('#walletBuildBtn');
+    await expect(a.locator('#walletBuilt')).toContainText('2 of 3');
+    await expect(b.locator('#walletBuilt')).toContainText('If everyone is building their own, sending is optional');
+
+    // B sends theirs; A compares instead of importing.
+    await b.waitForTimeout(1500);
+    await b.click('#walletSendWalletBtn');
+    await expect(a.locator('#walletCompareSame')).toHaveText('✓ Same wallet as the one you built: 2 of 3, the same 3 keys.');
+    await expect(a.locator('#walletReceived')).toContainText('compares the whole first receive address');
+    await expect(a.locator('#walletReceivedDescriptor')).toHaveCount(0);
+    await expect(a.locator('#walletSteps li[data-step="send"]')).toContainText('a cosigner’s build matched');
+    expect(await stepState(a)).toBe('own:done keys:done build:done send:done check:current');
+
+    // B's copy with another third key in place of Carol's: A is told which key differs.
+    await b.locator('#walletKeyList .wallet-key', { hasText: '70ecd03a' }).getByRole('button', { name: 'Remove' }).click();
+    const KRUX = fixture('krux-xpub-multisig-modeled.txt').trim();
+    await keepKey(b, KRUX, 'Dave');
+    await b.click('#walletBuildBtn');
+    await b.waitForTimeout(1500);
+    await b.click('#walletSendWalletBtn');
+    await expect(a.locator('#walletCompareDifferent')).toHaveText('✗ Different from the wallet you built. Don’t fund either until you find out why.');
+    await expect(a.locator('#walletCompareLines li')).toHaveText([
+      'Only in yours: Device 70ecd03a · multisig account 0.',
+      'Only in theirs: Device 73c5da0a · multisig account 0.',
+    ]);
+    await close();
+  });
+
+  test('a known key with a forged chain code is refused, as a key and inside a finished wallet', async ({ browser }) => {
+    test.setTimeout(45000);   // several messages, paced for the relay's rate limit
+    // The test key's real public key with a forged chain code (forged-chain-code-2of3.json):
+    // its fingerprint and public key match, so only the chain code shows the change.
+    const F = JSON.parse(fixture('forged-chain-code-2of3.json'));
+    const GENUINE = `[73c5da0a/48'/0'/0'/2']${F.genuine_xpub}`;
+    const FORGED_KEY = `[73c5da0a/48'/0'/0'/2']${F.forged_xpub}`;
+    const { a, b, close } = await twoPeers(browser, 'playwright-wallet-forged-chain-code');
+
+    // A sends its own (genuine) key to B.
+    await sendKey(a, GENUINE, 'Aa');
+    await expect(listItems(b)).toHaveCount(1);
+
+    // B, acting as a dishonest builder, sends A a valid 2 of 3 in which A's key keeps its
+    // public key but carries the forged chain code. A's tab refuses it and names A's key.
+    await b.waitForTimeout(1500);
+    const forgedWallet = JSON.stringify({ keylay: 'wallet', v: 1, descriptor: F.descriptor_forged, policy: '2 of 3', name: 'Keylay forged' });
+    await b.evaluate((msg) => sendEncrypted(msg, 'qr'), forgedWallet);
+    await expect(a.locator('#walletAlteredKey')).toContainText('This wallet contains your key (device 73c5da0a) with the right public key but a different chain code');
+    await expect(a.locator('#walletReceivedDescriptor')).toHaveCount(0);
+    await expect(a.locator('#walletReceived button')).toHaveText(['Close']);
+    expect(await stepState(a)).not.toContain('send:done');
+    // The genuine wallet is accepted, and A's key is reported as in it.
+    await b.waitForTimeout(1500);
+    const genuineWallet = JSON.stringify({ keylay: 'wallet', v: 1, descriptor: F.descriptor_genuine, policy: '2 of 3', name: 'Keylay genuine' });
+    await b.evaluate((msg) => sendEncrypted(msg, 'qr'), genuineWallet);
+    await expect(a.locator('#walletReceivedDescriptor')).toHaveValue(F.descriptor_genuine);
+    await expect(a.locator('#walletReceived')).toContainText('The key you sent or kept in this tab (73c5da0a) is in this wallet.');
+
+    // The same check guards keys B received from their owner: the forged wallet is refused there too.
+    await a.waitForTimeout(1500);
+    await a.evaluate((msg) => sendEncrypted(msg, 'qr'), forgedWallet);
+    await expect(b.locator('#walletAlteredKey')).toContainText('the key “Aa” you received from its owner (device 73c5da0a)');
+
+    // A forged copy arriving as a key is refused, and so is keeping one.
+    await a.waitForTimeout(1500);
+    await sendKey(a, FORGED_KEY, 'Aa again');
+    await expect(b.locator('#walletListStatus')).toContainText('Refused a key from your cosigner: your list already has its public key (device 73c5da0a), and one of the two copies was altered');
+    await expect(listItems(b)).toHaveCount(1);
+    await readKey(b, FORGED_KEY);
+    await expect(b.locator('#walletKeyAltered')).toContainText('Your list already has this public key (device 73c5da0a) with a different chain code');
+    await b.click('#walletKeepBtn');
+    await expect(b.locator('#walletKeyStatus')).toContainText('Not kept: the list already has this public key (device 73c5da0a)');
     await close();
   });
 

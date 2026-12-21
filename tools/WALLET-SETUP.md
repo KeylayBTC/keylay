@@ -26,7 +26,7 @@ fixtures; never fund a wallet built from them.**
 | `readKeyExport(text)` | Finds the cosigner key(s) in an export. Returns `choice`: `auto` (one multisig key, in `key`), `pick` (several keys, in `candidates`), `complete` (one key missing its fingerprint and/or path, in `partial`), or `none` (with `message` saying why and what to export instead). |
 | `chooseKey(result, fingerprint)` | For `pick`: returns the candidate with that fingerprint. The person who made the export picks before sending; a builder handed a multi-key file picks using the fingerprint its owner reads to them. Never a default. |
 | `completeKey(partial, { fingerprint, account })` | For `complete`: the key's owner supplies the 8-character master fingerprint and, if needed, the account number (default 0). The result is marked `enteredByHand`. |
-| `buildWallet({ keys, threshold, name })` | Sorts the keys and builds the wallet. Refuses duplicate keys, mixed mainnet/testnet, fewer than 2 or more than 15 keys, and an out-of-range threshold. |
+| `buildWallet({ keys, threshold, name })` | Sorts the keys and builds the wallet. Refuses duplicate keys, mixed mainnet/testnet, fewer than 2 or more than 15 keys, and an out-of-range threshold. Two copies of one public key with different chain codes are refused as altered, with their own message. |
 | `describeKey(key)` | One line for the screen, e.g. `Device 397a4a50 · multisig account 0`. |
 
 ## What it reads
@@ -101,7 +101,7 @@ left out. Devices show the addresses.
 ## Run the test
 
 ```bash
-node tools/wallet-setup-test.mjs     # expect: 77 passed, 0 failed
+node tools/wallet-setup-test.mjs     # expect: 82 passed, 0 failed
 node tools/verify-wallet-sync.mjs    # expect: PASS (index.html carries this exact code)
 ```
 
@@ -121,3 +121,7 @@ exports built from those projects' source code. See `tests/fixtures/wallet-setup
   owner). SeedSigner includes the fingerprint; other devices are unchecked. `crypto-hdkey`
   is not decoded.
 - Nested segwit, Taproot, and more than 15 keys.
+
+## Chain codes
+
+Every key object carries `publicKeyHex` and `chainCodeHex`. Together they are the key material: the chain code, with the public key, decides every child key and address, while the fingerprint and path are labels anyone can write. A copy of a key with the real public key and a forged chain code passes any check that looks only at the fingerprint or the public key, and every device registering it shows the same addresses, yet the owner's device cannot sign for them. `buildWallet` refuses two such copies; the page refuses a received key, a received finished wallet, a key being kept, or a loaded key file when it carries a key the tab already holds or sent with a different chain code. `tests/fixtures/wallet-setup/forged-chain-code-2of3.json` is the test case.

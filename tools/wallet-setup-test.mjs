@@ -247,5 +247,32 @@ r = readKeyExport(`wsh([${AA_FP}/48'/0'/0'/2']${WSH0})#mjmhwqv9`);
 ok('Jade and Keystone crypto-account, as Keylay decodes it: one key, checksum verified',
   r.choice === 'auto' && r.key.expression === `[${AA_FP}/48'/0'/0'/2']${WSH0}`, r.message);
 
+
+// ---- 16. chain codes: a copy of a key with its real public key and a forged chain code ----
+// forged-chain-code-2of3.json: the abandon-about test key at 48'/0'/0'/2' with its chain code
+// replaced (built in Python, independently of this module). Its fingerprint and public key are
+// genuine, so checks that look only at those pass; its addresses are ones the seed can't sign.
+const FORGED = JSON.parse(fixture('forged-chain-code-2of3.json'));
+const genuineCopy = readKeyExport(`[73c5da0a/48'/0'/0'/2']${FORGED.genuine_xpub}`);
+const forgedCopy = readKeyExport(`[73c5da0a/48'/0'/0'/2']${FORGED.forged_xpub}`);
+ok('a key carries its chain code: the test key\'s matches the fixture',
+  genuineCopy.choice === 'auto' && genuineCopy.key.chainCodeHex === FORGED.genuine_chain_code, genuineCopy.message);
+ok('the forged copy has the same public key and a different chain code',
+  forgedCopy.choice === 'auto' && forgedCopy.key.publicKeyHex === genuineCopy.key.publicKeyHex
+  && forgedCopy.key.chainCodeHex === FORGED.forged_chain_code && forgedCopy.key.chainCodeHex !== genuineCopy.key.chainCodeHex, forgedCopy.message);
+let altered = '';
+try { buildWallet({ keys: [genuineCopy.key, forgedCopy.key], threshold: 2 }); } catch (e) { altered = e.message; }
+ok('both copies in one list: refused as altered, not as a plain duplicate',
+  altered === 'Two copies of the same public key (device 73c5da0a) carry different chain codes, so one of them was altered. Don\'t use either; ask the key\'s owner to export it again.', altered);
+const forgedKeys = [forgedCopy.key, ...FORGED.other_keys.map(t => readKeyExport(t).key)];
+const genuineKeys = [genuineCopy.key, ...FORGED.other_keys.map(t => readKeyExport(t).key)];
+ok('the fixture\'s two descriptors are what this module builds from those keys',
+  buildWallet({ keys: forgedKeys, threshold: 2, name: 'Keylay forged' }).descriptor === FORGED.descriptor_forged
+  && buildWallet({ keys: genuineKeys, threshold: 2, name: 'Keylay genuine' }).descriptor === FORGED.descriptor_genuine
+  && buildWallet({ keys: forgedKeys, threshold: 2, name: 'Keylay forged' }).coldcardSetupFile === FORGED.coldcard_file_forged);
+r = readKeyExport(FORGED.descriptor_forged);
+ok('the forged descriptor still reads as three keys, the altered one with the forged chain code',
+  r.choice === 'pick' && r.candidates.length === 3 && r.candidates.some(k => k.chainCodeHex === FORGED.forged_chain_code), r.message);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -42,6 +42,12 @@
 - `krux-xpub-multisig-modeled.txt` — Krux's xpub QR text with a multisig wallet loaded,
   as `key.py` (`key_expression`, selfcustody/krux eeef77d, checked Dec 19, 2026) writes it:
   `[fingerprint/48h/0h/0h/2h]xpub…`. Same test key. Not from a device.
+- `forged-chain-code-2of3.json` — a 2 of 3 in which the public test key (abandon … about,
+  73c5da0a at 48'/0'/0'/2') keeps its real public key but carries a forged chain code
+  (SHA-256 of a fixed label; built in Python, independently of Keylay's code), with the
+  genuine twin, both descriptors (checksums confirmed with an independent BIP-380
+  implementation), and both Coldcard setup files. A signer holding the test seed should
+  accept the genuine wallet and refuse the forged one. Never fund either.
 - `abandon-about-keys.json` — keys at several paths from the public BIP-39 test
   mnemonic, generated with embit (an independent Python library): single-sig,
   nested segwit, Taproot, testnet, a second account, and a Zpub. Stand-ins for

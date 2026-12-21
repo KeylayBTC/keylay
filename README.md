@@ -16,7 +16,7 @@ Keylay solves the coordination layer without compromising the air gap.
 
 ## Primary Workflow: Remote Multisig Setup
 
-**Set up a shared wallet (v0.10.0).** Keylay can now build the wallet itself. In a session, each cosigner opens "Set up a shared wallet", pastes, scans, or uploads the key their device exports for a multisig wallet, and presses "Send my key". The builder keeps their own key with "Keep this key here", collects the others (a session holds two people, so the list stays in the tab between sessions and can be saved to a file), presses "Build the wallet", and sends the finished wallet to each cosigner with "Send the finished wallet". Every cosigner then registers the wallet on their own signing device, checks that their key is in it, and compares the **whole** first receive address on every device's screen before anyone sends money to it. Keylay computes no addresses itself. Native-segwit multisig (`wsh(sortedmulti(...))`), 2 to 15 keys. Guide: [keylay.org/guide-shared-wallet.html](https://keylay.org/guide-shared-wallet.html).
+**Set up a shared wallet (v0.10.0).** Keylay can now build the wallet itself. Everyone first chooses the wallet they agreed on (for example 2 of 3). In a session, each person opens "Set up a shared wallet", pastes, scans, or uploads the key their device exports for a multisig wallet, and presses "Send my key"; anyone who will build also keeps their own key with "Keep this key here". A session holds two people, so the list stays in the tab between sessions and can be saved to a file. Then there are two routes. **Everyone builds:** every two people swap keys once, and each presses "Build the wallet"; the same keys give the same wallet in every tab, so no one chooses another person's key, and two people who built can send each other their build to have Keylay compare them. **One builder:** one person collects every key, builds, and sends the finished wallet to each cosigner with "Send the finished wallet". Every cosigner then registers the wallet on their own signing device, checks that their key is in it and that it needs the agreed number of signatures, and compares the **whole** first receive address on every device's screen before anyone sends money to it. Keylay computes no addresses itself. Native-segwit multisig (`wsh(sortedmulti(...))`), 2 to 15 keys. Guide: [keylay.org/guide-shared-wallet.html](https://keylay.org/guide-shared-wallet.html).
 
 The same setup also works with coordinator software building the wallet, using Keylay only to relay QR codes:
 
@@ -38,7 +38,7 @@ No payload data touches the relay server in readable form at any point.
 
 | Workflow | How |
 |---|---|
-| Build a multisig wallet from cosigners' keys | Set up a shared wallet → each cosigner presses "Send my key" → builder presses "Build the wallet" → "Send the finished wallet" to each cosigner |
+| Build a multisig wallet from cosigners' keys | Set up a shared wallet → choose the agreed wallet → "Send my key" → everyone builds, or one builder presses "Build the wallet" and sends "Send the finished wallet" to each cosigner |
 | Share xpub → remote coordinator | Scan cold wallet's animated QR → relayed → coordinator scans from browser |
 | Receive wallet descriptor from remote coordinator | Coordinator scans descriptor QR → relayed → co-signer's cold wallet scans from browser |
 | Send PSBT to remote Coldcard | Upload `.psbt` → relayed → remote clicks "Show as QR" → Coldcard scans BBQR |
