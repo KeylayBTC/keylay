@@ -35,7 +35,7 @@ Confirm it starts:
 
 ```bash
 node server.js
-# Should print: QR Relay WebSocket server started on port 8080
+# Should print a line ending: listening on 127.0.0.1:15395
 ```
 
 `Ctrl+C` to stop. You'll run it as a service in a moment.
@@ -81,11 +81,13 @@ sudo systemctl status keylay
 
 ## Reverse proxy with TLS
 
-The relay listens on `127.0.0.1:8080`, so only programs on the same machine can reach it. Browsers loaded over HTTPS require `wss://`, so you need a reverse proxy that terminates TLS (handles the HTTPS encryption) and proxies WebSocket upgrades to the relay. Point the proxy at `127.0.0.1:8080` rather than `localhost:8080`: on some systems `localhost` is tried as the IPv6 address `::1` first, where the relay is not listening.
+The relay listens on `127.0.0.1:15395`, so only programs on the same machine can reach it. Browsers loaded over HTTPS require `wss://`, so you need a reverse proxy that terminates TLS (handles the HTTPS encryption) and proxies WebSocket upgrades to the relay. Point the proxy at `127.0.0.1:15395` rather than `localhost:15395`: on some systems `localhost` is tried as the IPv6 address `::1` first, where the relay is not listening.
 
-**Listen address (`HOST`).** Leave the default unless clients must connect to port 8080 directly, for example a relay on a home network with no proxy. Then set `HOST=0.0.0.0` (all IPv4 addresses) or `HOST=::` (all addresses). Versions before 0.9.2 listened on all addresses by default; if you relied on that, set `HOST` when you upgrade.
+**Upgrading from before 0.10.0.** The default port was 8080 until 0.10.0. If your proxy forwards to `127.0.0.1:8080`, either start the relay with `PORT=8080` (for pm2: `sudo -u keylay -H env PORT=8080 pm2 restart keylay --update-env`, adding any variables it already uses such as `TRUST_PROXY=1`, then `sudo -u keylay -H pm2 save`), or change the proxy to 15395. Do one of the two before you restart the relay on the new code.
 
-**Client addresses (`TRUST_PROXY`).** Behind a proxy, every connection reaches the relay from the proxy's own address, so the per-IP connection cap counts all clients as one: with the default cap of 10, the whole relay admits only 10 connections. To fix that, make the proxy overwrite the `X-Real-IP` header with the client's address on every request (the lines are in each example below), and start the relay with `TRUST_PROXY=1`. Turn it on only when both are true: the proxy overwrites the header (not just adds to it), and port 8080 is not reachable from outside (the default `HOST` ensures that). Otherwise a client can connect directly, send its own header, and evade the cap.
+**Listen address (`HOST`).** Leave the default unless clients must connect to the relay's port directly, for example a relay on a home network with no proxy. Then set `HOST=0.0.0.0` (all IPv4 addresses) or `HOST=::` (all addresses). Versions before 0.9.2 listened on all addresses by default; if you relied on that, set `HOST` when you upgrade.
+
+**Client addresses (`TRUST_PROXY`).** Behind a proxy, every connection reaches the relay from the proxy's own address, so the per-IP connection cap counts all clients as one: with the default cap of 10, the whole relay admits only 10 connections. To fix that, make the proxy overwrite the `X-Real-IP` header with the client's address on every request (the lines are in each example below), and start the relay with `TRUST_PROXY=1`. Turn it on only when both are true: the proxy overwrites the header (not just adds to it), and the relay's port is not reachable from outside (the default `HOST` ensures that). Otherwise a client can connect directly, send its own header, and evade the cap.
 
 Setting it, by process manager:
 
@@ -104,7 +106,7 @@ app.keylay.org {
     file_server
 
     handle /ws {
-        reverse_proxy 127.0.0.1:8080 {
+        reverse_proxy 127.0.0.1:15395 {
             header_up X-Real-IP {remote_host}
         }
     }
@@ -137,7 +139,7 @@ server {
     }
 
     location /ws {
-        proxy_pass http://127.0.0.1:8080;
+        proxy_pass http://127.0.0.1:15395;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
@@ -160,8 +162,8 @@ sudo nginx -t && sudo systemctl reload nginx
 Inside the `<VirtualHost *:443>` block for the app's domain (needs `mod_proxy`, `mod_proxy_wstunnel`, `mod_headers` and, for the last three lines, `mod_rewrite`):
 
 ```apache
-ProxyPass        "/ws" "ws://127.0.0.1:8080/"
-ProxyPassReverse "/ws" "ws://127.0.0.1:8080/"
+ProxyPass        "/ws" "ws://127.0.0.1:15395/"
+ProxyPassReverse "/ws" "ws://127.0.0.1:15395/"
 RequestHeader set X-Real-IP "expr=%{REMOTE_ADDR}"
 
 # If the document root is the relay's own checkout, serve only the page's files.
@@ -214,7 +216,7 @@ add_header Content-Security-Policy "frame-ancestors 'none'" always;
 
 `index.html` ships with two URLs in `getServerConfig()`:
 
-- `WS_LOCAL_URL = ws://localhost:8080` — used when the page is opened over `file://` or from `localhost`
+- `WS_LOCAL_URL = ws://127.0.0.1:15395` — used when the page is opened from `localhost` or `127.0.0.1` (named by address: Chrome and Edge try `localhost` as IPv6 `::1` first)
 - `WS_CLOUD_URL = wss://app.keylay.org/ws` — used otherwise
 
 If you're hosting your own public relay, edit `index.html` to set `WS_CLOUD_URL` to your domain and update the `connect-src` entry in the `Content-Security-Policy` meta tag at the top of the file to allow your origin.
@@ -280,8 +282,8 @@ If the WebSocket fails, check:
 
 - `sudo systemctl status keylay` — is the relay running?
 - `journalctl -u keylay -n 50` — any errors at startup?
-- `ss -ltnp | grep 8080` — is the relay listening? It should show `127.0.0.1:8080` (unless you set `HOST`).
-- From another machine, `curl --max-time 5 http://<server>:8080/` should fail to connect. If it connects, the relay is reachable directly and `TRUST_PROXY=1` is unsafe.
+- `ss -ltnp | grep 15395` — is the relay listening? It should show `127.0.0.1:15395` (unless you set `HOST` or `PORT`).
+- From another machine, `curl --max-time 5 http://<server>:15395/` should fail to connect. If it connects, the relay is reachable directly and `TRUST_PROXY=1` is unsafe.
 - The reverse proxy's access/error log — is it reaching the upstream?
 
 ---
@@ -291,7 +293,7 @@ If the WebSocket fails, check:
 Set by environment variable when the relay starts:
 
 - `HOST` — address to listen on (default `127.0.0.1`; see "Reverse proxy with TLS")
-- `PORT` — port to listen on (default `8080`)
+- `PORT` — port to listen on (default `15395`; `8080` before 0.10.0). The page looks for a local relay only at `ws://127.0.0.1:15395`; a self-hosted page on another port needs `WS_LOCAL_URL` and `connect-src` edited to match
 - `TRUST_PROXY` — `1` to take the client's address from a proxy header (default off)
 - `TRUST_PROXY_HEADER` — which header (default `X-Real-IP`)
 

@@ -64,11 +64,33 @@ test.describe('Two-peer session', () => {
     await page.fill('#codeInput', TEST_CODE + '-local');
     await page.click('#joinChannelBtn');
 
-    // dev-server.js runs the relay on :8080. If the CSP blocks it, the app
+    // dev-server.js runs the relay on 127.0.0.1:15395. If the CSP blocks it, the app
     // falls back to wss://app.keylay.org and shows the amber warning instead.
     await expect(page.locator('#connectionStatus')).toContainText('Local Server', { timeout: 5000 });
+    // Named by address, not "localhost": Chrome and Edge try "localhost" as IPv6 ::1 first,
+    // where the relay (listening on 127.0.0.1) is absent and another program may answer.
+    expect(new URL(await page.evaluate(() => WS_LOCAL_URL)).hostname).toBe('127.0.0.1');
 
     await ctx.close();
+  });
+
+  test('another program on the IPv6 loopback at the relay\'s port doesn\'t divert the page', async ({ browser }) => {
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+    await page.goto('/');
+    const port = Number(new URL(await page.evaluate(() => WS_LOCAL_URL)).port);
+    // A stand-in for the phpMyAdmin found on [::1]:8080 in December 2026.
+    const decoy = require('http').createServer((req, res) => { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end('<title>not Keylay</title>'); });
+    const listening = await new Promise((resolve) => { decoy.once('error', () => resolve(false)); decoy.listen(port, '::1', () => resolve(true)); });
+    if (!listening) { await ctx.close(); test.skip(true, 'this machine has no IPv6 loopback'); }
+    try {
+      await page.fill('#codeInput', TEST_CODE + '-decoy');
+      await page.click('#joinChannelBtn');
+      await expect(page.locator('#connectionStatus')).toContainText('Local Server', { timeout: 8000 });
+    } finally {
+      decoy.close();
+      await ctx.close();
+    }
   });
 
   test('both people get Start Scan and Upload File, with no Claim Sender Role', async ({ browser }) => {
@@ -211,6 +233,105 @@ test.describe('Two-peer session', () => {
     await expect(page2.locator('#scanStatus')).toContainText('Waiting for the other person', { timeout: 5000 });
     expect(await page2.evaluate(() => lastReceivedData)).toBe(fromFirst);
     await expect(page2.locator('#receiverControls')).toBeVisible();
+
+    await ctx1.close();
+    await ctx2.close();
+  });
+
+  test('pasted text is sent with its own button: a receive address arrives labeled, and the box empties', async ({ browser }) => {
+    const ctx1 = await browser.newContext();
+    const ctx2 = await browser.newContext();
+    const page1 = await ctx1.newPage();
+    const page2 = await ctx2.newPage();
+    const code = TEST_CODE + '-paste';
+    const ADDRESS = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
+
+    // Alone, the button stays off: there is no one to send to.
+    await page1.goto('/');
+    await page1.fill('#codeInput', code);
+    await page1.click('#joinChannelBtn');
+    await expect(page1.locator('#mainApp')).toBeVisible({ timeout: 5000 });
+    await page1.click('#chooseRelayBtn');
+    await expect(page1.locator('#pasteSendBtn')).toBeDisabled();
+    await page1.fill('#pasteInput', ADDRESS);
+    await expect(page1.locator('#pasteSendBtn')).toBeDisabled();
+    await expect(page1.locator('#pasteSendBtn')).toHaveAttribute('title', 'Sending works once the other person joins.');
+
+    await page2.goto('/');
+    await page2.fill('#codeInput', code);
+    await page2.click('#joinChannelBtn');
+    for (const page of [page1, page2]) {
+      await expect.poll(() => page.evaluate(() => handshakeState), { timeout: HANDSHAKE_TIMEOUT }).toBe('ACTIVE');
+    }
+    await expect(page1.locator('#pasteSendBtn')).toBeEnabled();
+    // Pasting alone sends nothing; the button does.
+    await page1.dispatchEvent('#pasteInput', 'paste');
+    await page1.waitForTimeout(500);
+    expect(await page2.evaluate(() => lastReceivedData)).toBeNull();
+    await page1.click('#pasteSendBtn');
+    await expect.poll(() => page2.evaluate(() => lastReceivedData)).toBe(ADDRESS);
+    await expect(page2.locator('#relaySection')).toBeVisible();
+    await expect(page2.locator('#receivedDataType')).toContainText('Bitcoin Address');
+    await expect(page2.locator('#qrText')).toHaveText(ADDRESS);
+    await expect(page1.locator('#pasteInput')).toHaveValue('');
+    await expect(page1.locator('#pasteSendBtn')).toBeDisabled();
+    await expect(page1.locator('#scanStatus')).toContainText('Sent (encrypted): Bitcoin Address, from the pasted text.');
+    await expect(page1.locator('#scanStatus')).not.toContainText(ADDRESS);
+
+    // The other way: a base64 PSBT pasted from Sparrow.
+    const PSBT_B64 = 'cHNidP8BAHECAAAAAQ' + 'A'.repeat(40);
+    await page2.waitForTimeout(1500);
+    await page2.fill('#pasteInput', PSBT_B64);
+    await page2.click('#pasteSendBtn');
+    await expect.poll(() => page1.evaluate(() => lastReceivedData)).toBe(PSBT_B64);
+    await expect(page1.locator('#receivedDataType')).toContainText('PSBT (base64)');
+
+    // Leaving clears the box.
+    await page1.fill('#pasteInput', ADDRESS);
+    await page1.click('#leaveChannelBtn');
+    await expect(page1.locator('#pasteInput')).toHaveValue('');
+
+    await ctx1.close();
+    await ctx2.close();
+  });
+
+  test('private keys and SeedQRs are never sent, pasted, uploaded, or scanned', async ({ browser }) => {
+    const ctx1 = await browser.newContext();
+    const ctx2 = await browser.newContext();
+    const page1 = await ctx1.newPage();
+    const page2 = await ctx2.newPage();
+    const code = TEST_CODE + '-secrets';
+    for (const page of [page1, page2]) {
+      await page.goto('/');
+      await page.fill('#codeInput', code);
+      await page.click('#joinChannelBtn');
+      await expect(page.locator('#mainApp')).toBeVisible({ timeout: 5000 });
+    }
+    for (const page of [page1, page2]) {
+      await expect.poll(() => page.evaluate(() => handshakeState), { timeout: HANDSHAKE_TIMEOUT }).toBe('ACTIVE');
+    }
+    await page1.click('#chooseRelayBtn');
+    // Shaped like an extended private key (the checksum doesn't matter here), with origin info.
+    const XPRV = "[73c5da0a/48'/0'/0'/2']xprv9s21ZrQH143K" + '3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LGF5BpSqC7KHKq6v2WxTEP1Byx5RKwW5R';
+    const SEEDQR = '1924'.repeat(12);   // 48 digits: the standard SeedQR form of 12 words
+
+    await page1.fill('#pasteInput', XPRV);
+    await page1.click('#pasteSendBtn');
+    await expect(page1.locator('#scanStatus')).toContainText('Not sent: it contains a private key');
+    await expect(page1.locator('#pasteInput')).toHaveValue('');
+
+    await page1.setInputFiles('#fileUploadInput', { name: 'seed.txt', mimeType: 'text/plain', buffer: Buffer.from(SEEDQR) });
+    await expect(page1.locator('#scanStatus')).toContainText('Not sent: it looks like a SeedQR');
+
+    await page1.evaluate((t) => handleRegularQRScan(t), XPRV.replace(/^\[[^\]]*\]/, ''));
+    await expect(page1.locator('#scanStatus')).toContainText('Not sent: it contains a private key');
+
+    // Nothing reached the other person; the next ordinary send does.
+    await page1.waitForTimeout(1000);
+    expect(await page2.evaluate(() => lastReceivedData)).toBeNull();
+    await page1.fill('#pasteInput', 'hello');
+    await page1.click('#pasteSendBtn');
+    await expect.poll(() => page2.evaluate(() => lastReceivedData)).toBe('hello');
 
     await ctx1.close();
     await ctx2.close();

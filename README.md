@@ -16,7 +16,7 @@ Keylay solves the coordination layer without compromising the air gap.
 
 ## Primary Workflow: Remote Multisig Setup
 
-**Set up a shared wallet (v0.10.0).** Keylay can now build the wallet itself. Everyone first chooses the wallet they agreed on (for example 2 of 3). In a session, each person opens "Set up a shared wallet", pastes, scans, or uploads the key their device exports for a multisig wallet, and presses "Send my key"; anyone who will build also keeps their own key with "Keep this key here". A session holds two people, so the list stays in the tab between sessions and can be saved to a file. Then there are two routes. **Everyone builds:** every two people swap keys once, and each presses "Build the wallet"; the same keys give the same wallet in every tab, so no one chooses another person's key, and two people who built can send each other their build to have Keylay compare them. **One builder:** one person collects every key, builds, and sends the finished wallet to each cosigner with "Send the finished wallet". Every cosigner then registers the wallet on their own signing device, checks that their key is in it and that it needs the agreed number of signatures, and compares the **whole** first receive address on every device's screen before anyone sends money to it. Keylay computes no addresses itself. Native-segwit multisig (`wsh(sortedmulti(...))`), 2 to 15 keys. Guide: [keylay.org/guide-shared-wallet.html](https://keylay.org/guide-shared-wallet.html).
+**Set up a shared wallet (v0.10.0).** Keylay can now build the wallet itself. Everyone first chooses the wallet they agreed on (for example 2 of 3). In a session, each person opens "Set up a shared wallet", pastes, scans, or uploads the key their device exports for a multisig wallet, and presses "Send my key"; anyone who will build also keeps their own key with "Keep this key here". A session holds two people, so the list stays in the tab between sessions and can be saved to a file. Then there are two routes. **Everyone builds:** every two people swap keys once, and each presses "Build the wallet"; the same keys give the same wallet in every tab, so no one chooses another person's key, and two people who built can send each other their build to have Keylay compare them. **One builder:** one person collects every key, builds, and sends the finished wallet to each cosigner with "Send the finished wallet"; each cosigner's Keylay answers automatically whether it accepted the wallet. Every cosigner then registers the wallet on their own signing device, checks that their key is in it and that it needs the agreed number of signatures, and compares the **whole** first receive address on every device's screen before anyone sends money to it. Keylay computes no addresses itself. Native-segwit multisig (`wsh(sortedmulti(...))`), 2 to 15 keys. Guide: [keylay.org/guide-shared-wallet.html](https://keylay.org/guide-shared-wallet.html).
 
 The same setup also works with coordinator software building the wallet, using Keylay only to relay QR codes:
 
@@ -26,7 +26,7 @@ The co-signer's cold wallet displays an xpub or key info as an animated QR seque
 
 **Step 2 — Send wallet descriptor back**
 
-The coordinator's software or device collects the xpub or key info from all signers, creates the multisig wallet, and exports the full wallet descriptor as an animated QR. The coordinator claims the sender role in Keylay, scans the QR code into Keylay, and relays it back to every co-signer. The co-signer's browser renders the descriptor QR frames, which the cold wallet scans to complete multisig setup.
+The coordinator's software or device collects the xpub or key info from all signers, creates the multisig wallet, and exports the full wallet descriptor as an animated QR. The coordinator scans the QR code into Keylay and relays it back to every co-signer. The co-signer's browser renders the descriptor QR frames, which the cold wallet scans to complete multisig setup.
 
 **Step 3 — Coordinate signing**
 
@@ -45,6 +45,7 @@ No payload data touches the relay server in readable form at any point.
 | Receive signed PSBT from remote Coldcard | Scan Coldcard's BBQR → relayed → remote downloads binary `.psbt` |
 | Local PSBT → Coldcard (no relay) | Upload `.psbt` → "Show as QR" → Coldcard scans directly from screen |
 | Any QR → remote display | Scan any QR → relayed and re-rendered for the other person |
+| Receive address or other text → the other person | Sign or send something else → paste into the box → "Send pasted text" → shown as text and a QR, labeled by type |
 
 Supports **BC-UR2** and **BBQR** (Coldcard) animated QR formats, plus raw static QR and binary file transfer. BC-UR2 wallets such as Keystone, Passport, Jade, SeedSigner, and Sparrow are reported to work; the flow has been tested end to end with Sparrow + Coldcard Q.
 
@@ -102,14 +103,14 @@ With no local relay running, the app automatically falls back to the hosted rela
 **3. Full self-hosting.** Run both the app and the relay yourself:
 
 ```bash
-node server.js                # relay on ws://localhost:8080
+node server.js                # relay on ws://127.0.0.1:15395
 python3 -m http.server 8081   # static server for index.html
 # Open http://localhost:8081/index.html
 ```
 
 The connection status indicator always shows which relay you are connected to: green "Local Server" for your own relay, "Cloud Relay" for the hosted one, and the amber warning state when a local relay was expected but unreachable. To point at a different relay, edit `WS_LOCAL_URL` / `WS_CLOUD_URL` in `index.html` and add the new origin to the `connect-src` entry in the `Content-Security-Policy` meta tag.
 
-> **Self-hosting and the page's security policy.** The page's Content-Security-Policy (CSP — the browser rule list in `index.html` that controls which servers the page may connect to) allows the hosted relay and, since v0.9.3, a local relay at `ws://localhost:8080`: `connect-src 'self' ws://localhost:8080 wss://app.keylay.org`. Before v0.9.3 the local relay was blocked and the app silently fell back to the cloud relay. A relay at any other address must be added to `connect-src`. The status indicator shows which relay you reached: green "Local Server", "Cloud Relay", or the amber warning.
+> **Self-hosting and the page's security policy.** The page's Content-Security-Policy (CSP — the browser rule list in `index.html` that controls which servers the page may connect to) allows the hosted relay and a local relay at `ws://127.0.0.1:15395`: `connect-src 'self' ws://127.0.0.1:15395 wss://app.keylay.org`. Before v0.9.3 the local relay was blocked and the app silently fell back to the cloud relay; from v0.9.3 to v0.9.x the local relay was `ws://localhost:8080`. If you run `server.js` on another port (`PORT=…`), edit `WS_LOCAL_URL` and `connect-src` to match. A relay at any other address must be added to `connect-src`. The status indicator shows which relay you reached: green "Local Server", "Cloud Relay", or the amber warning.
 
 See `DEPLOYMENT.md` for a complete production setup guide including SSL and process management.
 

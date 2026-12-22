@@ -9,6 +9,9 @@
     relay; a self-hoster replaces the wss:// host below with their own.
     upgrade-insecure-requests is deliberately omitted: WebKit applies it to
     ws://localhost and rewrites the local relay URL to wss://, which fails.
+    The local relay is named by address (127.0.0.1), not "localhost": Chrome
+    and Edge try "localhost" as the IPv6 address ::1 first, where the relay
+    (which listens on 127.0.0.1) is absent and another program may answer.
 
     XSS defense in depth, open work: the script-src allowlist currently uses
     'unsafe-inline' because the app ships as a single-file inline script
@@ -22,7 +25,7 @@
     those belong in an HTTP header at the static-hosting layer. See
     DEPLOYMENT.md if/when that's set up.
   -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws://localhost:8080 wss://app.keylay.org; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; manifest-src 'self'; worker-src 'self' blob:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws://127.0.0.1:15395 wss://app.keylay.org; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; manifest-src 'self'; worker-src 'self' blob:">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Keylay Encrypted QR Relay</title>
   <style>
@@ -362,7 +365,7 @@
     .wallet-card h4 { margin: 0 0 6px; font-size: 15px; }
     .wallet-help, .wallet-note { font-size: 13px; color: #666; margin: 4px 0 8px; }
     .wallet-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
-    #walletInput, .wallet-out {
+    #walletInput, #pasteInput, .wallet-out {
       width: 100%;
       box-sizing: border-box;
       min-height: 70px;
@@ -537,8 +540,8 @@
       }
       #walletSetup { border-color: #444; }
       .wallet-card { border-top-color: #333; }
-      .wallet-help, .wallet-note, #genericSendHint, #walletQrCaption { color: #aaa; }
-      #walletInput, .wallet-input { background: #222; color: #e5e5e5; border-color: #555; }
+      .wallet-help, .wallet-note, #genericSendHint, #walletQrCaption, #pasteSend .wallet-note { color: #aaa; }
+      #walletInput, #pasteInput, .wallet-input { background: #222; color: #e5e5e5; border-color: #555; }
       .wallet-out { background: #1a1a1a; color: #e5e5e5; border-color: #444; }
       .wallet-key { border-color: #444; }
       .wallet-tag { background: #2a2a2a; color: #ccc; }
@@ -612,7 +615,7 @@
       </button>
       <button id="chooseRelayBtn" class="task-choice" type="button" aria-pressed="false">
         <span class="task-choice-title">Sign or send something else</span>
-        <span class="task-choice-sub">Pass a PSBT, a descriptor, or any QR to the other person</span>
+        <span class="task-choice-sub">Pass a PSBT, a descriptor, an address, or any QR or text</span>
       </button>
     </div>
 
@@ -624,7 +627,7 @@
 
     <!-- "Sign or send something else": the relay. -->
     <div id="relaySection" style="display:none;">
-      <p id="genericSendHint">Scan a QR to send it to the other person, or upload a file (a PSBT, a descriptor, anything). What the other person sends appears here. Cosigner keys and finished wallets go through “Set up a shared wallet”.</p>
+      <p id="genericSendHint">Scan a QR, paste text, or upload a file (a PSBT, a descriptor, a receive address) to send it to the other person. What the other person sends appears here. Cosigner keys and finished wallets go through “Set up a shared wallet”.</p>
       <button id="startScanBtn" style="display:none;" class="btn btn-primary">Start Scan</button>
       <button id="claimSenderBtn" style="display:none;" class="btn btn-secondary">Claim Sender Role</button>
 
@@ -638,6 +641,15 @@
         <button id="showAsQRBtn" class="btn btn-secondary" style="display:none;" title="Animated QR in the BBQr format, which Coldcard reads.">Show as BBQr QR (Coldcard)</button>
         <button id="showAsURBtn" class="btn btn-secondary" style="display:none;" title="Animated QR in the UR format, read by non-Coldcard air-gapped devices: Keystone, Passport, Jade, SeedSigner, and Sparrow.">Show as UR QR (most signers)</button>
         <button id="saveScannedBtn" class="btn btn-primary" style="display:none;">Save Scanned Data</button>
+      </div>
+
+      <div id="pasteSend" style="max-width: 520px; margin: 12px auto 0; text-align: left;">
+        <label for="pasteInput" class="wallet-note" style="display:block;">Or paste text to send: a receive address, a PSBT copied from Sparrow, a descriptor.</label>
+        <textarea id="pasteInput" spellcheck="false" autocomplete="off" placeholder="Paste here, e.g. bc1q… or cHNidP8…"></textarea>
+        <div class="wallet-row">
+          <button id="pasteSendBtn" class="btn btn-primary" disabled>Send pasted text</button>
+        </div>
+        <p class="wallet-note">Before sending an address, check every character against your wallet's screen: some malware swaps a copied address for its own.</p>
       </div>
 
 
@@ -695,7 +707,7 @@
 
       <div id="walletAddKey" class="wallet-card">
         <h4>Add a key</h4>
-        <p class="wallet-help">Paste, scan, or upload the key your wallet or signing device exports for a multisig wallet (often labeled “multisig” or “P2WSH”).</p>
+        <p class="wallet-help">Paste, scan, or upload the key your wallet or signing device exports for a multisig wallet (often labeled “multisig” or “P2WSH”). Pasted text is read at once; you then check the key's fingerprint before keeping or sending it.</p>
         <details id="walletWhereKey" class="wallet-where">
           <summary>Where do I find my key?</summary>
           <ul>
@@ -714,7 +726,7 @@
         </details>
         <textarea id="walletInput" spellcheck="false" autocomplete="off" placeholder="Paste a key export here, e.g. [73c5da0a/48'/0'/0'/2']xpub…"></textarea>
         <div class="wallet-row">
-          <button id="walletReadBtn" class="btn btn-primary">Read key</button>
+          <button id="walletReadBtn" class="btn btn-primary">Read pasted text</button>
           <button id="walletScanBtn" class="btn btn-secondary">Scan a QR</button>
           <span class="file-input-wrapper">
             <button class="btn btn-secondary" tabindex="-1">Upload a file</button>
@@ -12222,7 +12234,12 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
     const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
     // Network
-    const WS_LOCAL_URL = 'ws://localhost:8080';
+    // The local relay: server.js listens on 127.0.0.1, port 15395, by default. Name the
+    // address, not "localhost": Chrome and Edge try "localhost" as the IPv6 address ::1
+    // first, and another program listening there (phpMyAdmin on [::1]:8080, in December
+    // 2026) answered instead, so the page fell back to the hosted relay. Until 0.10.0 this
+    // was ws://localhost:8080.
+    const WS_LOCAL_URL = 'ws://127.0.0.1:15395';
     const WS_CLOUD_URL = 'wss://app.keylay.org/ws';
     const CONNECTION_TIMEOUT_MS = 3000;
     const KEEPALIVE_INTERVAL_MS = 25000;
@@ -12656,7 +12673,8 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       if (/^(wsh|wpkh|sh|pkh|tr|combo|sortedmulti|multi|addr|raw)\(/i.test(t)) return { type: 'qr', label: 'Output Descriptor', extension: '.txt' };
       if (/^cHNidP8/.test(t)) return { type: 'qr', label: 'PSBT (base64)', extension: '.psbt.txt' };
       if (/^70736274ff/i.test(t)) return { type: 'qr', label: 'PSBT (hex)', extension: '.psbt.txt' };
-      if (/^([xyztuv]pub|[xyztuv]prv)[1-9A-HJ-NP-Za-km-z]{100,}$/.test(t)) return { type: 'qr', label: 'Extended Public Key', extension: '.txt' };
+      if (/^[xyztuvYZUV]pub[1-9A-HJ-NP-Za-km-z]{100,}$/.test(t)) return { type: 'qr', label: 'Extended Public Key', extension: '.txt' };
+      if (/^[xyztuvYZUV]prv[1-9A-HJ-NP-Za-km-z]{100,}$/.test(t)) return { type: 'qr', label: 'Extended Private Key', extension: '.txt' };
       if (/^(bc1|tb1|bcrt1)[0-9a-z]{20,90}$/i.test(t) || /^[13mn2][1-9A-HJ-NP-Za-km-z]{24,38}$/.test(t)) return { type: 'qr', label: 'Bitcoin Address', extension: '.txt' };
       return null;
     }
@@ -13063,6 +13081,47 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       return label ? ` (sender's name for it: “${label}”)` : '';
     }
 
+    // Pasted text on "Sign or send something else": a receive address, a base64 PSBT copied
+    // from Sparrow, a descriptor. It is sent only when the person presses the button, never on
+    // paste, so whatever happened to be on the clipboard can't go out by accident.
+    function updatePasteSendButton() {
+      const btn = document.getElementById('pasteSendBtn');
+      const box = document.getElementById('pasteInput');
+      if (!btn || !box) return;
+      const active = handshakeState === 'ACTIVE';
+      btn.disabled = !active || !box.value.trim();
+      btn.title = active ? '' : 'Sending works once the other person joins.';
+    }
+
+    async function handlePastedText() {
+      const box = document.getElementById('pasteInput');
+      const text = box ? box.value.trim() : '';
+      if (!text || handshakeState !== 'ACTIVE') return;
+      const secret = relayTextSecret(text);
+      if (secret) {
+        box.value = '';   // don't leave a private key on screen
+        updatePasteSendButton();
+        relaySecretRefusal(secret);
+        return;
+      }
+      const format = relayTextFormat(text);
+      try {
+        await sendEncrypted(text, format);
+      } catch (err) {
+        showScanStatus(`❌ Send failed: ${err.message}`, false, false);
+        return;
+      }
+      lastScannedData = text;
+      lastScannedFormat = format;
+      lastUploadedBytes = null;
+      lastUploadedFilename = null;
+      updateScannedDataUI();
+      box.value = '';
+      updatePasteSendButton();
+      // Like a scan, name the content's type, never the payload (see handleRegularQRScan).
+      showScanStatus(`✓ Sent (encrypted): ${detectURType(text).label}, from the pasted text.`, true, false);
+    }
+
     // Top-level file upload dispatcher.
     async function handleFileUpload(file) {
       if (!file) return;
@@ -13085,19 +13144,30 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       }
     }
 
+    // The relay format for text: UR and BBQr keep their own; anything else is plain text.
+    function relayTextFormat(text) {
+      if (text.toLowerCase().startsWith('ur:')) return 'ur';
+      if (text.startsWith('B$') || text.startsWith('b$')) return 'bbqr';
+      return 'qr';
+    }
+
+    // Keylay relays only public data. Text holding an extended private key (xprv, tprv,
+    // zprv, …) or a SeedQR (48 or 96 digits, the standard SeedQR form) is never sent,
+    // however it got here: scanned, pasted, or uploaded. Returns why, or null.
+    function relayTextSecret(text) {
+      if (/(^|[^0-9A-Za-z])[xyztuvYZUV]prv[1-9A-HJ-NP-Za-km-z]{100,}/.test(text)) return 'it contains a private key (“prv” where a public key has “pub”)';
+      if (/^(\d{48}|\d{96})$/.test(text.trim())) return 'it looks like a SeedQR, which holds recovery words';
+      return null;
+    }
+    function relaySecretRefusal(why) {
+      showScanStatus(`❌ Not sent: ${why}. Keylay never sends private keys or recovery words: anyone who sees them can spend from that wallet.`, false, false);
+    }
+
     // Handle text-format files (UR, BBQR, base64 PSBT, plain text).
     async function handleTextFileUpload(text, filename) {
-      let format = 'qr';
-      if (text.toLowerCase().startsWith('ur:')) {
-        format = 'ur';
-        if (DEBUG) console.log('📁 Detected UR format');
-      } else if (text.startsWith('B$') || text.startsWith('b$')) {
-        format = 'bbqr';
-        if (DEBUG) console.log('📁 Detected BBQR format');
-      } else {
-        format = 'qr';
-        if (DEBUG) console.log('📁 Treating as text/QR data');
-      }
+      const secret = relayTextSecret(text);
+      if (secret) { relaySecretRefusal(secret); return; }
+      const format = relayTextFormat(text);
 
       lastScannedData = text;
       lastScannedFormat = format;
@@ -13766,6 +13836,8 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       // Clear any stale status messages, data state, and type labels
       if (scanStatus) { scanStatus.textContent = ''; scanStatus.style.display = 'none'; }
       clearDataUI();
+      const pasteBox = document.getElementById('pasteInput');
+      if (pasteBox) { pasteBox.value = ''; updatePasteSendButton(); }
 
       // Stop any ongoing scans/animations
       stopScanning();
@@ -14155,6 +14227,9 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
         walletTakeScan(scannedText);
         return false;
       }
+
+      const secret = relayTextSecret(scannedText);
+      if (secret) { relaySecretRefusal(secret); return false; }
 
       // Store for save functionality
       lastScannedData = scannedText;
@@ -14849,8 +14924,22 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       // A cosigner key or a finished wallet sent from "Set up a shared wallet". Only a
       // message that parses and matches exactly counts; anything else is shown as text.
       const walletMessage = msg.format === 'qr' ? walletParseMessage(text) : null;
-      if (walletMessage && walletMessage.kind === 'key') { walletReceiveKey(walletMessage); return; }
-      if (walletMessage && walletMessage.kind === 'wallet') { walletReceiveWallet(walletMessage); return; }
+      if (walletMessage && ['key', 'wallet', 'check'].includes(walletMessage.kind)) {
+        const problem = walletSenderProblem(walletMessage);
+        if (problem === 'bounced') {
+          walletOpenPanel();
+          showScanStatus('⚠️ The relay sent one of this browser’s own messages back to it, and Keylay refused it. A working relay never does this. Don’t trust this session: leave it, and tell whoever runs the relay.', false, false);
+          return;
+        }
+        if (problem) {
+          showScanStatus('⚠️ Refused a message from “Set up a shared wallet” that didn’t come from the person in this session. Ask them to send it again.', false, false);
+          return;
+        }
+        if (walletMessage.kind === 'key') { walletReceiveKey(walletMessage); return; }
+        if (walletMessage.kind === 'wallet') { walletReceiveWallet(walletMessage); return; }
+        walletReceiveCheck(walletMessage.check);
+        return;
+      }
       // Anything else is shown in "Sign or send something else".
       showTask('relay');
 
@@ -14949,6 +15038,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
         startScanBtn.disabled = !active;
         startScanBtn.title = active ? '' : 'Start Scan works once the other person joins.';
       }
+      updatePasteSendButton();
       // Upload File is intentionally NOT gated on the handshake: uploading a file to show as a
       // QR for a local hardware wallet needs no peer. If a peer is connected the file is also
       // relayed; if not, it is loaded locally only (see handleTextFileUpload / handleBinaryFileUpload).
@@ -15191,6 +15281,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       received: null,       // a finished wallet received from the peer (buildWallet() result)
       sentKeys: new Map(),  // publicKeyHex -> key, for keys this tab sent with "Send my key"
       walletSends: 0,       // times the current built wallet was sent ("Send the finished wallet")
+      checks: [],           // confirmations that came back for the current build
       plan: { m: 0, n: 0 }, // the wallet the group agreed on (m of n); 0 = not chosen yet
       matched: false,       // a cosigner's own build arrived and matched this tab's build
     };
@@ -15449,7 +15540,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
         return;
       }
       const label = cleanPeerLabel(p.label || '', WALLET_LABEL_MAX);
-      const message = { keylay: 'key', v: 1, key: p.key.expression };
+      const message = { keylay: 'key', v: 1, from: myPublicKeyB64, key: p.key.expression };
       if (label) message.label = label;
       if (p.key.enteredByHand) message.byHand = true;
       try {
@@ -15584,6 +15675,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       walletState.built = null;
       walletState.walletSends = 0;
       walletState.matched = false;
+      walletState.checks = [];
       walletRenderBuilt();
     }
 
@@ -15614,7 +15706,8 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
         send: {
           done: !!got || (!!built && (walletState.walletSends >= cosigners || walletState.matched)),
           note: got ? 'received' : (built
-            ? [`sent ${walletState.walletSends} of ${cosigners}`, walletState.matched ? 'a cosigner’s build matched' : ''].filter(Boolean).join(' · ')
+            ? [`sent ${walletState.walletSends} of ${cosigners}`, walletState.matched ? 'a cosigner’s build matched' : '',
+               ...walletCheckCounts()].filter(Boolean).join(' · ')
             : (cosignerOnly ? 'waiting for the finished wallet' : '')),
         },
         check: { done: false, note: 'on their own device' },
@@ -15640,6 +15733,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       const name = document.getElementById('walletName').value;
       walletState.walletSends = 0;
       walletState.matched = false;
+      walletState.checks = [];
       if (!walletPlanSet() || keys.length !== walletState.plan.n) {
         walletState.built = null;
         walletRenderPlan();
@@ -15664,7 +15758,7 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       const w = walletState.built;
       const status = document.getElementById('walletBuiltStatus');
       if (!w) return;
-      const message = { keylay: 'wallet', v: 1, descriptor: w.descriptor, policy: w.policy, name: w.name };
+      const message = { keylay: 'wallet', v: 1, from: myPublicKeyB64, descriptor: w.descriptor, policy: w.policy, name: w.name };
       try {
         await sendEncrypted(JSON.stringify(message), 'qr');
       } catch (e) {
@@ -15752,6 +15846,10 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
         wEl('div', { class: 'wallet-row' }, [sendBtn]),
         wEl('div', { class: 'wallet-note wallet-send-hint' }),
         wEl('div', { class: 'wallet-msg', id: 'walletBuiltStatus' }),
+        walletState.checks.length ? wEl('div', { id: 'walletChecks' }, [
+          ...walletState.checks.map(c => { const t = walletCheckText(c, w.policy); return wEl('div', { class: `wallet-msg wallet-msg-${t.tone}`, text: t.text }); }),
+          wEl('p', { class: 'wallet-note', text: 'These come from the other person’s copy of Keylay, not from their signing device, and a dishonest cosigner could send a false one. Everyone still compares the whole first receive address on their own device.' }),
+        ]) : null,
       ]));
       walletUpdateSendButtons();
     }
@@ -15767,22 +15865,37 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       let m;
       try { m = JSON.parse(text); } catch { return null; }
       if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
-      if (m.keylay !== 'key' && m.keylay !== 'wallet') return null;
+      if (m.keylay !== 'key' && m.keylay !== 'wallet' && m.keylay !== 'check') return null;
       const rejected = { kind: 'rejected', claimed: m.keylay };
       const fields = Object.keys(m);
       try {
         if (m.v !== 1) return rejected;
+        // Every message names its sender by their session public key, inside the encryption.
+        // The relay can't change it, so a message the relay bounces back carries this tab's
+        // own key (see walletSenderProblem).
+        if (typeof m.from !== 'string' || !m.from) return rejected;
+        const from = m.from;
+        if (m.keylay === 'check') {
+          const allowed = ['keylay', 'v', 'from', 'wallet', 'result', 'ownKey', 'plan', 'reason'];
+          if (!fields.every(f => allowed.includes(f))) return rejected;
+          if (typeof m.wallet !== 'string' || !/^[0-9a-f]{64}$/.test(m.wallet)) return rejected;
+          if (!['same', 'different', 'accepted', 'refused'].includes(m.result)) return rejected;
+          if (m.ownKey !== undefined && typeof m.ownKey !== 'boolean') return rejected;
+          if (m.plan !== undefined && !['agreed', 'unset'].includes(m.plan)) return rejected;
+          if (m.reason !== undefined && !['altered', 'numbers'].includes(m.reason)) return rejected;
+          return { kind: 'check', from, check: { wallet: m.wallet, result: m.result, ownKey: m.ownKey, plan: m.plan, reason: m.reason } };
+        }
         if (m.keylay === 'key') {
-          const allowed = ['keylay', 'v', 'key', 'label', 'byHand'];
+          const allowed = ['keylay', 'v', 'from', 'key', 'label', 'byHand'];
           if (!fields.every(f => allowed.includes(f))) return rejected;
           if (typeof m.key !== 'string') return rejected;
           if (m.label !== undefined && typeof m.label !== 'string') return rejected;
           if (m.byHand !== undefined && m.byHand !== true) return rejected;
           const r = KeylayWallet.readKeyExport(m.key);
           if (r.choice !== 'auto' || r.key.expression !== m.key) return rejected;
-          return { kind: 'key', key: r.key, label: cleanPeerLabel(m.label || '', WALLET_LABEL_MAX), byHand: m.byHand === true };
+          return { kind: 'key', from, key: r.key, label: cleanPeerLabel(m.label || '', WALLET_LABEL_MAX), byHand: m.byHand === true };
         }
-        const allowed = ['keylay', 'v', 'descriptor', 'policy', 'name'];
+        const allowed = ['keylay', 'v', 'from', 'descriptor', 'policy', 'name'];
         if (fields.length !== allowed.length || !fields.every(f => allowed.includes(f))) return rejected;
         if (![m.descriptor, m.policy, m.name].every(s => typeof s === 'string')) return rejected;
         const t = m.descriptor.match(/^wsh\(sortedmulti\((\d{1,2}),/);
@@ -15793,10 +15906,19 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
         // rebuilt descriptor, policy, and name must equal what arrived, byte for byte.
         const rebuilt = KeylayWallet.buildWallet({ keys: r.candidates, threshold: Number(t[1]), name: m.name });
         if (rebuilt.descriptor !== m.descriptor || rebuilt.policy !== m.policy || rebuilt.name !== m.name) return rejected;
-        return { kind: 'wallet', wallet: rebuilt };
+        return { kind: 'wallet', from, wallet: rebuilt };
       } catch (e) {
         return rejected;
       }
+    }
+
+    // A message must come from the other person in this session. One that names this tab's
+    // own session key is one of this tab's own messages, sent back by the relay: both
+    // directions share one key (finding E9), so it decrypts like any other.
+    function walletSenderProblem(parsed) {
+      if (parsed.from === myPublicKeyB64) return 'bounced';
+      if (parsed.from !== peerPublicKeyB64) return 'stranger';
+      return null;
     }
 
     function walletOpenPanel() {
@@ -15828,6 +15950,70 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       walletRenderReceived();
       const card = document.getElementById('walletReceived');
       if (card && card.scrollIntoView) card.scrollIntoView({ block: 'nearest' });
+      walletSendCheck(parsed.wallet);
+    }
+
+    function walletHash(w) {
+      return Array.from(KeylayUR.sha256(new TextEncoder().encode(w.descriptor)), b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    // What this tab concluded about a received finished wallet, in the same order as
+    // walletRenderReceived: an altered key, then (if this tab built) the comparison, then
+    // the agreed numbers, then acceptance with what the own-key and plan checks found.
+    function walletAssess(w) {
+      if (walletAlteredKeys(w).length) return { result: 'refused', reason: 'altered' };
+      if (walletState.built) return { result: walletState.built.descriptor === w.descriptor ? 'same' : 'different' };
+      const plan = walletPlanMatches(w);
+      if (plan === false) return { result: 'refused', reason: 'numbers' };
+      const own = new Map([...walletState.sentKeys, ...walletState.keys.filter(e => e.source === 'mine').map(e => [e.key.publicKeyHex, e.key])]);
+      const out = { result: 'accepted', plan: plan === true ? 'agreed' : 'unset' };
+      if (own.size) out.ownKey = w.keys.some(k => own.has(k.publicKeyHex) && own.get(k.publicKeyHex).chainCodeHex === k.chainCodeHex);
+      return out;
+    }
+
+    // Tell whoever sent the wallet what this tab found, tied to the wallet's hash. It reports
+    // what this copy of Keylay did, not what anyone's signing device shows.
+    async function walletSendCheck(w) {
+      if (!walletCanSend()) return;
+      const message = { keylay: 'check', v: 1, from: myPublicKeyB64, wallet: walletHash(w), ...walletAssess(w) };
+      try { await sendEncrypted(JSON.stringify(message), 'qr'); } catch (e) { /* the sender just won't hear back */ }
+    }
+
+    // The confirmations so far, for the progress strip: "1 confirmed · 1 refused". Zero counts are left out.
+    function walletCheckCounts() {
+      const kind = c => c.result === 'same' || (c.result === 'accepted' && c.ownKey !== false && c.plan === 'agreed') ? 'confirmed'
+        : c.result === 'accepted' ? 'accepted with a warning' : c.result;
+      const counts = new Map();
+      for (const c of walletState.checks) counts.set(kind(c), (counts.get(kind(c)) || 0) + 1);
+      return ['confirmed', 'accepted with a warning', 'different', 'refused'].filter(k => counts.has(k)).map(k => `${counts.get(k)} ${k}`);
+    }
+
+    function walletCheckText(c, policy) {
+      if (c.result === 'same') return { tone: 'ok', text: '✓ Your cosigner’s Keylay built the same wallet.' };
+      if (c.result === 'different') return { tone: 'error', text: '✗ Your cosigner built a different wallet. Their Keylay lists the keys and numbers that differ; compare your lists before anyone funds either.' };
+      if (c.result === 'refused') return { tone: 'error', text: c.reason === 'altered'
+        ? '✗ Your cosigner’s Keylay refused it: a key it holds appears in this wallet with a different chain code.'
+        : '✗ Your cosigner’s Keylay refused it: its numbers differ from the wallet they chose as agreed.' };
+      const parts = [];
+      if (c.ownKey === true) parts.push('their key is in it');
+      if (c.plan === 'agreed') parts.push(`${policy} is the wallet they chose`);
+      const warn = [];
+      if (c.ownKey === false) warn.push('it didn’t find their own key in it');
+      if (c.plan === 'unset') warn.push('they haven’t chosen the agreed wallet, so the numbers weren’t checked');
+      const tone = warn.length ? 'info' : 'ok';
+      const lead = warn.length ? '⚠' : '✓';
+      return { tone, text: `${lead} Your cosigner’s Keylay accepted it${parts.length ? `: ${parts.join(', and ')}` : ''}${warn.length ? `${parts.length ? '; but ' : ', but '}${warn.join(', and ')}` : ''}.` };
+    }
+
+    function walletReceiveCheck(c) {
+      walletOpenPanel();
+      const b = walletState.built;
+      if (!b || walletHash(b) !== c.wallet) {
+        wMsg(document.getElementById('walletListStatus'), 'A confirmation arrived for a wallet that isn’t the one built in this tab now; it was set aside.', 'info');
+        return;
+      }
+      walletState.checks.push(c);
+      walletRenderBuilt();
     }
 
     function walletRenderReceived() {
@@ -16119,6 +16305,10 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
       const byId = id => document.getElementById(id);
       if (!byId('walletSetup') || !window.KeylayWallet) return;
       byId('walletReadBtn').addEventListener('click', () => walletReadInput(byId('walletInput').value, 'the pasted text'));
+      // Pasting reads at once; the button stays for text typed in by hand.
+      byId('walletInput').addEventListener('paste', () => {
+        setTimeout(() => { const t = byId('walletInput').value; if (t.trim()) walletReadInput(t, 'the pasted text'); }, 0);
+      });
       byId('walletScanBtn').addEventListener('click', () => {
         if (currentStream) stopScanning();
         scanTarget = 'wallet';
@@ -16316,6 +16506,11 @@ function coldcardSetupFile(name, threshold, sortedKeys) {
           saveScannedData();
         };
       }
+
+      const pasteInput = document.getElementById('pasteInput');
+      const pasteSendBtn = document.getElementById('pasteSendBtn');
+      if (pasteInput) pasteInput.addEventListener('input', updatePasteSendButton);
+      if (pasteSendBtn) pasteSendBtn.onclick = () => handlePastedText();
 
       // "Show as QR for Coldcard" — sender side (after binary file upload)
       const showAsQRBtn = document.getElementById('showAsQRBtn');

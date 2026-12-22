@@ -85,6 +85,10 @@ async function sendKey(page, text, label) {
 
 const listItems = page => page.locator('#walletKeyList .wallet-key');
 
+// Sends a hand-made "Set up a shared wallet" message from `page`, naming the page's own
+// session key as its sender, the way Keylay's own messages do.
+const sendWalletMessage = (page, obj) => page.evaluate((o) => sendEncrypted(JSON.stringify({ ...o, from: myPublicKeyB64 }), 'qr'), obj);
+
 // The wallet the group agreed on: "m of n" at the top of the panel.
 async function setPlan(page, m, n) {
   await openPanel(page);
@@ -194,6 +198,10 @@ test.describe('Set up a shared wallet', () => {
     await expect(a.locator('#walletPlanOk')).toHaveText('✓ It needs 2 of 3 signatures: the wallet you agreed on.');
     await expect(a.locator('#walletReceived .wallet-safety')).toContainText('and that it needs 2 of 3 signatures, as everyone agreed.');
     await expect(a.locator('#walletReceived')).toContainText('is in this wallet');
+    // A's Keylay tells the builder what it found, automatically.
+    await expect(b.locator('#walletChecks .wallet-msg')).toHaveText(['✓ Your cosigner’s Keylay accepted it: their key is in it, and 2 of 3 is the wallet they chose.']);
+    await expect(b.locator('#walletChecks')).toContainText('not from their signing device');
+    await expect(b.locator('#walletSteps li[data-step="send"]')).toContainText('1 confirmed');
     await expect(a.locator('#walletOwnKeyMissing')).toHaveCount(0);
     const received = await downloadText(a, '#walletReceivedDownloadColdcard');
     expect(received.text).toBe(cc.text);
@@ -337,7 +345,7 @@ test.describe('Set up a shared wallet', () => {
   test('a hostile label is shown as text, cleaned and shortened', async ({ browser }) => {
     const { a, b, close } = await twoPeers(browser, 'playwright-wallet-hostile-label');
     const hostile = '<img src=x onerror=window.__pwned=1>\u202Egpj.exe' + 'x'.repeat(100);
-    await a.evaluate((m) => sendEncrypted(m, 'qr'), JSON.stringify({ keylay: 'key', v: 1, key: ALICE, label: hostile }));
+    await sendWalletMessage(a, { keylay: 'key', v: 1, key: ALICE, label: hostile });
 
     await expect(listItems(b)).toHaveCount(1);
     const shown = await b.locator('#walletKeyList .wallet-label').textContent();
@@ -358,11 +366,13 @@ test.describe('Set up a shared wallet', () => {
     // addresses. Only the agreed numbers catch it.
     const wire = (keys, m) => b.evaluate(([keys, m]) => {
       const w = KeylayWallet.buildWallet({ keys: keys.map(t => KeylayWallet.readKeyExport(t).key), threshold: m });
-      return JSON.stringify({ keylay: 'wallet', v: 1, descriptor: w.descriptor, policy: w.policy, name: w.name });
+      return { keylay: 'wallet', v: 1, descriptor: w.descriptor, policy: w.policy, name: w.name };
     }, [keys, m]);
-    await b.evaluate((msg) => sendEncrypted(msg, 'qr'), await wire([ALICE, BOB, CAROL], 1));
+    await sendWalletMessage(b, await wire([ALICE, BOB, CAROL], 1));
     await expect(a.locator('#walletPlanMismatch')).toHaveText('This wallet needs 1 of 3 signatures. You agreed on 2 of 3. Don’t use it. Ask the builder why, and agree again before anyone builds.');
     await expect(a.locator('#walletReceivedDescriptor')).toHaveCount(0);
+    // A's refusal goes back to B, which never built that wallet, so B sets it aside.
+    await expect(b.locator('#walletListStatus')).toContainText('A confirmation arrived for a wallet that isn’t the one built in this tab now; it was set aside.');
     await expect(a.locator('#walletReceived button')).toHaveText(['Close']);
     expect(await stepState(a)).toContain('send:todo');
 
@@ -376,7 +386,7 @@ test.describe('Set up a shared wallet', () => {
 
     // The honest 2 of 3 is accepted.
     await b.waitForTimeout(1500);
-    await b.evaluate((msg) => sendEncrypted(msg, 'qr'), await wire([ALICE, BOB, CAROL], 2));
+    await sendWalletMessage(b, await wire([ALICE, BOB, CAROL], 2));
     await expect(a.locator('#walletPlanOk')).toBeVisible();
     await expect(a.locator('#walletReceivedDescriptor')).toHaveValue(EXPECTED_DESCRIPTOR);
 
@@ -394,6 +404,16 @@ test.describe('Set up a shared wallet', () => {
     await b.selectOption('#walletPlanM', '3');
     await expect(b.locator('#walletBuilt')).toBeHidden();
     await expect(b.locator('#walletName')).toHaveAttribute('placeholder', 'Keylay 3of3');
+
+    // The builder agreed on 2 of 2 and A on 2 of 3: B builds and sends, A refuses, and B is told why.
+    await setPlan(b, 2, 2);
+    await b.locator('#walletKeyList .wallet-key', { hasText: '70ecd03a' }).getByRole('button', { name: 'Remove' }).click();
+    await b.click('#walletBuildBtn');
+    await b.waitForTimeout(1500);
+    await b.click('#walletSendWalletBtn');
+    await expect(a.locator('#walletPlanMismatch')).toContainText('This wallet needs 2 of 2 signatures. You agreed on 2 of 3.');
+    await expect(b.locator('#walletChecks .wallet-msg')).toHaveText(['✗ Your cosigner’s Keylay refused it: its numbers differ from the wallet they chose as agreed.']);
+    await expect(b.locator('#walletSteps li[data-step="send"]')).toContainText('sent 1 of 1 · 1 refused');
     await close();
   });
 
@@ -427,6 +447,7 @@ test.describe('Set up a shared wallet', () => {
     await expect(a.locator('#walletReceivedDescriptor')).toHaveCount(0);
     await expect(a.locator('#walletSteps li[data-step="send"]')).toContainText('a cosigner’s build matched');
     expect(await stepState(a)).toBe('own:done keys:done build:done send:done check:current');
+    await expect(b.locator('#walletChecks .wallet-msg')).toHaveText(['✓ Your cosigner’s Keylay built the same wallet.']);
 
     // B's copy with another third key in place of Carol's: A is told which key differs.
     await b.locator('#walletKeyList .wallet-key', { hasText: '70ecd03a' }).getByRole('button', { name: 'Remove' }).click();
@@ -440,6 +461,8 @@ test.describe('Set up a shared wallet', () => {
       'Only in yours: Device 70ecd03a · multisig account 0.',
       'Only in theirs: Device 73c5da0a · multisig account 0.',
     ]);
+    // B hears back about its new build only.
+    await expect(b.locator('#walletChecks .wallet-msg')).toHaveText([/^✗ Your cosigner built a different wallet\./]);
     await close();
   });
 
@@ -459,22 +482,22 @@ test.describe('Set up a shared wallet', () => {
     // B, acting as a dishonest builder, sends A a valid 2 of 3 in which A's key keeps its
     // public key but carries the forged chain code. A's tab refuses it and names A's key.
     await b.waitForTimeout(1500);
-    const forgedWallet = JSON.stringify({ keylay: 'wallet', v: 1, descriptor: F.descriptor_forged, policy: '2 of 3', name: 'Keylay forged' });
-    await b.evaluate((msg) => sendEncrypted(msg, 'qr'), forgedWallet);
+    const forgedWallet = { keylay: 'wallet', v: 1, descriptor: F.descriptor_forged, policy: '2 of 3', name: 'Keylay forged' };
+    await sendWalletMessage(b, forgedWallet);
     await expect(a.locator('#walletAlteredKey')).toContainText('This wallet contains your key (device 73c5da0a) with the right public key but a different chain code');
     await expect(a.locator('#walletReceivedDescriptor')).toHaveCount(0);
     await expect(a.locator('#walletReceived button')).toHaveText(['Close']);
     expect(await stepState(a)).not.toContain('send:done');
     // The genuine wallet is accepted, and A's key is reported as in it.
     await b.waitForTimeout(1500);
-    const genuineWallet = JSON.stringify({ keylay: 'wallet', v: 1, descriptor: F.descriptor_genuine, policy: '2 of 3', name: 'Keylay genuine' });
-    await b.evaluate((msg) => sendEncrypted(msg, 'qr'), genuineWallet);
+    const genuineWallet = { keylay: 'wallet', v: 1, descriptor: F.descriptor_genuine, policy: '2 of 3', name: 'Keylay genuine' };
+    await sendWalletMessage(b, genuineWallet);
     await expect(a.locator('#walletReceivedDescriptor')).toHaveValue(F.descriptor_genuine);
     await expect(a.locator('#walletReceived')).toContainText('The key you sent or kept in this tab (73c5da0a) is in this wallet.');
 
     // The same check guards keys B received from their owner: the forged wallet is refused there too.
     await a.waitForTimeout(1500);
-    await a.evaluate((msg) => sendEncrypted(msg, 'qr'), forgedWallet);
+    await sendWalletMessage(a, forgedWallet);
     await expect(b.locator('#walletAlteredKey')).toContainText('the key “Aa” you received from its owner (device 73c5da0a)');
 
     // A forged copy arriving as a key is refused, and so is keeping one.
@@ -489,18 +512,59 @@ test.describe('Set up a shared wallet', () => {
     await close();
   });
 
+  test('a message the relay bounces back to its sender is refused, so it can\'t pose as the other person', async ({ browser }) => {
+    const { a, b, close } = await twoPeers(browser, 'playwright-wallet-bounce');
+    // Record what B sends, so the test can play the relay and send it back to B.
+    await b.evaluate(() => { const send = ws.send.bind(ws); window.__sent = []; ws.send = (d) => { window.__sent.push(d); return send(d); }; });
+    await setPlan(a, 2, 2);
+    await setPlan(b, 2, 2);
+    await sendKey(b, BOB, 'Bob');
+    await expect(listItems(a)).toHaveCount(1);
+    await keepKey(a, ALICE);
+    await keepKey(b, BOB);
+    await keepKey(b, ALICE);
+    await a.click('#walletBuildBtn');
+    await b.click('#walletBuildBtn');
+    await b.waitForTimeout(1500);
+    await b.click('#walletSendWalletBtn');
+    await expect(a.locator('#walletCompareSame')).toBeVisible();
+    await expect(b.locator('#walletChecks .wallet-msg')).toHaveText(['✓ Your cosigner’s Keylay built the same wallet.']);
+
+    // The relay sends B's own finished wallet back to B. It decrypts, because one key covers
+    // both directions; without the sender check B would show "Same wallet as the one you built".
+    await b.evaluate(() => processDataMessage(JSON.parse(window.__sent.filter(d => JSON.parse(d).type === 'data').at(-1))));
+    await expect(b.locator('#scanStatus')).toBeVisible();
+    await expect(b.locator('#scanStatus')).toContainText('The relay sent one of this browser’s own messages back to it');
+    await expect(b.locator('#walletCompareSame')).toHaveCount(0);
+    await expect(b.locator('#walletReceived')).toBeHidden();
+    await close();
+  });
+
+  test('pasting a key export reads it at once', async ({ browser }) => {
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+    await join(page, 'playwright-wallet-paste');
+    await openPanel(page);
+    await expect(page.locator('#walletReadBtn')).toHaveText('Read pasted text');
+    await page.fill('#walletInput', ALICE);
+    await expect(page.locator('#walletKeyCard')).toHaveCount(0);
+    await page.dispatchEvent('#walletInput', 'paste');
+    await expect(page.locator('#walletKeyCard')).toContainText('397a4a50');
+    await ctx.close();
+  });
+
   test('a wallet message that fails the consistency check is refused', async ({ browser }) => {
     const { a, b, close } = await twoPeers(browser, 'playwright-wallet-bad-wallet');
     // Right descriptor, wrong policy: the rebuilt wallet would say "2 of 3".
-    const forged = JSON.stringify({ keylay: 'wallet', v: 1, descriptor: EXPECTED_DESCRIPTOR, policy: '1 of 3', name: 'Keylay 2of3' });
+    const forged = await a.evaluate((o) => JSON.stringify({ ...o, from: myPublicKeyB64 }),
+      { keylay: 'wallet', v: 1, descriptor: EXPECTED_DESCRIPTOR, policy: '1 of 3', name: 'Keylay 2of3' });
     await a.evaluate((m) => sendEncrypted(m, 'qr'), forged);
     await expect.poll(() => b.evaluate(() => lastReceivedData)).toBe(forged);
     await expect(b.locator('#scanStatus')).toContainText("failed Keylay's checks");
     await expect(b.locator('#walletReceived')).toBeHidden();
 
     // The same wallet with a consistent policy is accepted.
-    const good = JSON.stringify({ keylay: 'wallet', v: 1, descriptor: EXPECTED_DESCRIPTOR, policy: '2 of 3', name: 'Keylay 2of3' });
-    await a.evaluate((m) => sendEncrypted(m, 'qr'), good);
+    await sendWalletMessage(a, { keylay: 'wallet', v: 1, descriptor: EXPECTED_DESCRIPTOR, policy: '2 of 3', name: 'Keylay 2of3' });
     await expect(b.locator('#walletReceivedDescriptor')).toHaveValue(EXPECTED_DESCRIPTOR);
     await close();
   });

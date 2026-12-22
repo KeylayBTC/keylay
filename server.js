@@ -61,7 +61,11 @@ const PONG_TIMEOUT_MS = 60 * 1000;       // intentionally unenforced — see com
 // State
 // ============================================================
 
-const PORT = parseInt(process.env.PORT, 10) || 8080;
+// Default port 15395 since 0.10.0 (8080 before): 8080 is the most common second web
+// port, and another program on it made pages reach the wrong server. The page's
+// WS_LOCAL_URL names the same address and port. A deployment whose proxy forwards to
+// 8080 keeps working by starting the relay with PORT=8080.
+const PORT = parseInt(process.env.PORT, 10) || 15395;
 // Address to accept connections on. The default, 127.0.0.1, accepts them only
 // from this machine, which is what a reverse proxy on the same server needs:
 // clients reach the relay through the proxy's wss:// endpoint and cannot

@@ -12,8 +12,8 @@ module.exports = {
   reporter: 'list',
 
   use: {
-    // dev-server.js serves index.html at :3000 and starts the relay at :8080.
-    // location.hostname === 'localhost' so the app auto-connects to ws://localhost:8080.
+    // dev-server.js serves index.html at :3000 and starts the relay at 127.0.0.1:15395.
+    // location.hostname === 'localhost' so the app auto-connects to ws://127.0.0.1:15395.
     baseURL: 'http://localhost:3000',
     headless: true,
     screenshot: 'only-on-failure',

@@ -81,6 +81,13 @@ to each other, but a 0.9.x client shows the new key and wallet messages as plain
     cosigner". A received wallet shows its policy, name, and every fingerprint, with the
     same display and download buttons. Keylay rebuilds the received wallet from its own
     keys; if the result differs from what arrived by a single character, it is refused.
+  - **Automatic confirmation.** When a finished wallet arrives, the receiving tab tells
+    the sender what it found: it built the same wallet or a different one, or it accepted
+    the wallet (its own key is in it and the numbers are the agreed ones), or it refused
+    it and why. The sender sees the answer under "Send it, or compare", and the progress
+    strip counts confirmations. The answer comes from the other person's copy of Keylay,
+    not their signing device, and a dishonest cosigner could send a false one, so the
+    device checks stay.
   - **Keeps the list across sessions.** A session holds two people, so a 2-of-3 takes
     more than one. The keys collected so far stay in the tab when you leave and join the
     next session; "Save keys collected so far" downloads them to a file you can load
@@ -91,16 +98,54 @@ to each other, but a 0.9.x client shows the new key and wallet messages as plain
     signatures, compare the **whole** first receive
     address on every device's screen, and make a small test spend with each signer.
     Comparing only the start and end of the address is not enough (see `security.md`).
+- **Paste to send.** "Sign or send something else" has a box for pasted text (a receive
+  address, a PSBT copied from Sparrow as base64, a descriptor) and a "Send pasted text"
+  button. Pasting sends nothing; the button does, once the other person has joined, and
+  the box empties after sending and on leaving. The other person sees the text and a QR,
+  labeled by type ("Bitcoin Address", "PSBT (base64)"). A note under the box says to check
+  every character of a pasted address against the wallet's screen, since some malware
+  swaps a copied address for its own.
 
 ### Older clients
 
-- Key and wallet messages travel inside the encryption as a short JSON wrapper, with the
-  same outer label as any text, so the relay cannot tell what is being sent. A 0.9.x
-  client shows them as plain text. Everyone on app.keylay.org gets 0.10.0 at once; if you
-  host Keylay yourself, update every copy your cosigners use.
+- Key, wallet, and confirmation messages travel inside the encryption as a short JSON
+  wrapper, with the same outer label as any text, so the relay cannot tell what is being
+  sent. A 0.9.x client shows them as plain text. Everyone on app.keylay.org gets 0.10.0
+  at once; if you host Keylay yourself, update every copy your cosigners use.
+
+### Security (client)
+
+- **E9, in part: messages bounced back by the relay.** One session key covers both
+  directions and the encrypted header records no direction, so a malicious relay can send
+  a browser its own message back and it decrypts (finding E9). For "Set up a shared
+  wallet" this mattered: a bounced finished wallet showed "Same wallet as the one you
+  built", as though the cosigner had built it. Key, wallet, and confirmation messages now
+  name their sender's session public key inside the encryption, and a tab refuses one that
+  names itself or anyone but the other person in the session, with a warning to leave the
+  session. Other data (PSBTs, files, text) is still open to E9, as are the `hello` replay
+  and unauthenticated control messages.
+- **Private keys and SeedQRs are refused before sending.** Text with an extended private
+  key written out (xprv, tprv, zprv, and the rest) or a standard SeedQR (48 or 96 digits)
+  is not sent, whether scanned, pasted, or uploaded, and a message says why. Until now
+  Start Scan and Upload File sent either, and a received xprv was labeled "Extended Public
+  Key"; it is now labeled "Extended Private Key". Not checked: a private key inside a UR
+  or BBQr code, and recovery words typed out as words.
 
 ### Changed
 
+- **The local relay moved to `ws://127.0.0.1:15395`** (it was `ws://localhost:8080`).
+  `server.js` listens on port 15395 by default, and a page served from `localhost` or
+  `127.0.0.1` looks for a local relay at that address and port. Chrome and Edge try
+  `localhost` as the IPv6 address `::1` first, but the relay listens only on the IPv4
+  address 127.0.0.1. When another program listened on IPv6 port 8080 (phpMyAdmin, in
+  testing), those browsers reached it instead and fell back to the hosted relay with the
+  amber warning; Firefox didn't. Naming the address fixes that, and 8080 is the most
+  common second web port. **Self-hosters:** a relay started with plain `node server.js`
+  moves to 15395 by itself. A proxy that forwards to 8080 needs either `PORT=8080` when
+  the relay starts or the proxy changed to 15395 (`DEPLOYMENT.md`, "Upgrading from before
+  0.10.0"). app.keylay.org's relay keeps port 8080 behind its proxy (`RELEASING.md`).
+- **"Read key" is now "Read pasted text"**, and pasting reads the key at once, so the
+  button is needed only after typing or editing by hand.
 - **No more Sender and Receiver on the page.** Either person can send with Start Scan
   or Upload File once both have joined. The "You are the Sender" line and the
   Claim Sender Role button are gone. The relay still labels the two connections
@@ -121,12 +166,14 @@ to each other, but a 0.9.x client shows the new key and wallet messages as plain
 - `tools/wallet-setup.mjs` is inlined in `index.html` as `window.KeylayWallet`, the same
   way as the UR codec. `tools/verify-wallet-sync.mjs` checks the two copies match; CI
   runs it and `tools/wallet-setup-test.mjs` (82 tests).
-- `tests/wallet-setup.spec.js`: 17 end-to-end tests, most with two browsers in one session.
+- `tests/wallet-setup.spec.js`: 19 end-to-end tests, most with two browsers in one session,
+  including a relay that bounces a finished wallet back to its sender.
   `tests/fixtures/wallet-setup/forged-chain-code-2of3.json`: a 2 of 3 in which the public
   test key keeps its public key but carries a forged chain code, with its genuine twin and
   Coldcard files, for testing Keylay and signing devices.
   `tests/session.spec.js` checks that both people can send, that the two choices show
-  and hide their parts, and that received data survives the other person leaving.
+  and hide their parts, that received data survives the other person leaving, that pasted
+  text is sent only by its button, and that private keys and SeedQRs are refused.
   Modeled Passport Core, Jade, Keystone, and Krux exports (test keys, laid out from each
   firmware's source) are in `tests/fixtures/wallet-setup/` and tested end to end.
 - The camera loop moved, unchanged, from the Start Scan handler into `beginCameraScan()`
