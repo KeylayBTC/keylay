@@ -143,7 +143,8 @@ to each other, but a 0.9.x client shows the new key and wallet messages as plain
   common second web port. **Self-hosters:** a relay started with plain `node server.js`
   moves to 15395 by itself. A proxy that forwards to 8080 needs either `PORT=8080` when
   the relay starts or the proxy changed to 15395 (`DEPLOYMENT.md`, "Upgrading from before
-  0.10.0"). app.keylay.org's relay keeps port 8080 behind its proxy (`RELEASING.md`).
+  0.10.0"). app.keylay.org's relay moves to 15395 too; its proxy forwards there
+  (`RELEASING.md`).
 - **"Read key" is now "Read pasted text"**, and pasting reads the key at once, so the
   button is needed only after typing or editing by hand.
 - **No more Sender and Receiver on the page.** Either person can send with Start Scan

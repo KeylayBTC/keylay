@@ -24,7 +24,7 @@ Do these in order. Each step is expanded in the sections below; this list exists
    sudo -u keylay git -C /home/keylay/relay checkout vX.Y.Z
    sudo -u keylay pm2 restart keylay    # ONLY if server.js changed this release (relay runs under pm2, not a keylay systemd unit)
    ```
-   Since 0.10.0 `server.js` defaults to port 15395, but this server's proxy forwards to 8080, so the relay here must run with `PORT=8080` (see the Deploy section). A restart that loses it takes app.keylay.org's relay down.
+   Since 0.10.0 the relay on this server listens on port 15395 and the proxy forwards there (see "The relay's port on this server" in the Deploy section). A relay started on any other port is unreachable through the proxy.
 6. **Verify live == release:**
    ```bash
    curl -s https://app.keylay.org/ | sha256sum   # must equal the SHA-256 index.html from step 3
@@ -101,21 +101,27 @@ sudo -u keylay pm2 logs keylay --lines 20 --nostream            # check the star
 # pm2-keylay.service systemd unit. There is no keylay.service on this server.
 ```
 
-**Port 8080 on this server.** This server's reverse proxy forwards WebSocket traffic to `127.0.0.1:8080`. Since 0.10.0 `server.js` defaults to 15395, so the relay here must be told `PORT=8080`. The first restart after 0.10.0 sets it and saves it, keeping every variable the relay already has:
+**The relay's port on this server.** Since 0.10.0 the relay listens on `127.0.0.1:15395` (its default) and the reverse proxy forwards WebSocket traffic there; before 0.10.0 both used 8080. pm2 keeps `PORT=15395` in its saved environment, so an ordinary `pm2 restart keylay` keeps the port. Check after any restart: the startup line must say `listening on 127.0.0.1:15395`.
+
+How the move was done (0.10.0), and how to undo it:
 
 ```bash
-# 1. What the running relay was started with (note every line printed):
+# Find the proxy's line, and what the relay runs with:
+sudo grep -rnE '(127\.0\.0\.1|localhost):(8080|15395)' /etc/apache2 /etc/httpd /usr/local/apache/conf /etc/nginx /etc/caddy /home/keylay/relay/.htaccess /home/keylay/public_html/.htaccess 2>/dev/null
 sudo cat /proc/$(pgrep -u keylay -f server.js | head -1)/environ | tr '\0' '\n' | grep -E '^(PORT|HOST|TRUST_PROXY|TRUST_PROXY_HEADER)='
-# 2. What the proxy forwards to (expect 127.0.0.1:8080):
-sudo grep -rn "8080" /etc/nginx /etc/caddy /etc/apache2 /etc/httpd 2>/dev/null
-# 3. Restart with PORT=8080 plus every variable from step 1 (TRUST_PROXY=1 shown as an example):
-sudo -u keylay -H env PORT=8080 TRUST_PROXY=1 pm2 restart keylay --update-env
-sudo -u keylay -H pm2 save                                     # so a reboot keeps PORT=8080
-# 4. Check: the startup line must say "listening on 127.0.0.1:8080"
-sudo -u keylay pm2 logs keylay --lines 20 --nostream
+# Move: copy the proxy file, restart the relay on 15395 (with every other variable it had), change the line, test, reload.
+F='<the file the grep printed>'
+sudo cp "$F" ~/proxy-before-0.10.0.conf
+sudo -u keylay -H env PORT=15395 TRUST_PROXY=1 pm2 restart keylay --update-env   # TRUST_PROXY=1 only if the environment check printed it
+sudo sed -i -E 's#(127\.0\.0\.1|localhost):8080#127.0.0.1:15395#g' "$F"
+sudo apachectl configtest && sudo apachectl graceful                         # nginx: sudo nginx -t && sudo systemctl reload nginx
+sudo -u keylay -H pm2 save
+# Undo: put the old file back, reload, and run the relay on 8080 again.
+sudo cp ~/proxy-before-0.10.0.conf "$F" && sudo apachectl configtest && sudo apachectl graceful
+sudo -u keylay -H env PORT=8080 TRUST_PROXY=1 pm2 restart keylay --update-env && sudo -u keylay -H pm2 save
 ```
 
-After that, an ordinary `pm2 restart keylay` keeps `PORT=8080`. If a later restart's log says 15395, repeat step 3.
+On a cPanel server, don't edit the generated `/etc/apache2/conf/httpd.conf`: cPanel rewrites it. The line belongs in an include under `/etc/apache2/conf.d/userdata/`.
 
 Verify the live app is the release, from any machine:
 
