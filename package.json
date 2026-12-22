@@ -1,6 +1,6 @@
 {
   "name": "keylay",
-  "version": "0.9.3",
+  "version": "0.10.0",
   "description": "Encrypted QR relay for remote multisig Bitcoin coordination",
   "homepage": "https://keylay.org",
   "repository": {

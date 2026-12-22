@@ -6,7 +6,7 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
-## [0.10.0] — Unreleased
+## [0.10.0] — 2026-12-22
 
 Set up a shared wallet (#7). No protocol change: 0.10.0 and 0.9.x clients still connect
 to each other, but a 0.9.x client shows the new key and wallet messages as plain text
