@@ -101,27 +101,30 @@ sudo -u keylay pm2 logs keylay --lines 20 --nostream            # check the star
 # pm2-keylay.service systemd unit. There is no keylay.service on this server.
 ```
 
-**The relay's port on this server.** Since 0.10.0 the relay listens on `127.0.0.1:15395` (its default) and the reverse proxy forwards WebSocket traffic there; before 0.10.0 both used 8080. pm2 keeps `PORT=15395` in its saved environment, so an ordinary `pm2 restart keylay` keeps the port. Check after any restart: the startup line must say `listening on 127.0.0.1:15395`.
+**The relay's port on this server.** Since 0.10.0 the relay listens on `127.0.0.1:15395` (its default), and every Apache site on this server whose `/ws` route reaches the relay forwards there; before 0.10.0 both used 8080. Only one program can hold a port, so any `/ws` route that pointed at 8080 was reaching this relay. pm2 keeps `PORT=15395` in its saved environment, so an ordinary `pm2 restart keylay` keeps the port. Check after any restart: the startup line must say `listening on 127.0.0.1:15395`.
 
-How the move was done (0.10.0), and how to undo it:
+How the move was done (0.10.0), and how to undo it. The sites are Debian-style Apache files in `/etc/apache2/sites-available/`. Only the files listed in `FILES` are edited, and only their `ws://` addresses; every other site is left alone.
 
 ```bash
-# Find the proxy's line, and what the relay runs with:
-sudo grep -rnE '(127\.0\.0\.1|localhost):(8080|15395)' /etc/apache2 /etc/httpd /usr/local/apache/conf /etc/nginx /etc/caddy /home/keylay/relay/.htaccess /home/keylay/public_html/.htaccess 2>/dev/null
+# Look first: which site files send /ws to the relay, and what listens where.
+sudo grep -rnE '(127\.0\.0\.1|localhost):(8080|15395)' /etc/apache2 2>/dev/null
+sudo ss -ltnp | grep -E ':(8080|15395) '
 sudo cat /proc/$(pgrep -u keylay -f server.js | head -1)/environ | tr '\0' '\n' | grep -E '^(PORT|HOST|TRUST_PROXY|TRUST_PROXY_HEADER)='
-# Move: copy the proxy file, restart the relay on 15395 (with every other variable it had), change the line, test, reload.
-F='<the file the grep printed>'
-sudo cp "$F" ~/proxy-before-0.10.0.conf
-sudo -u keylay -H env PORT=15395 TRUST_PROXY=1 pm2 restart keylay --update-env   # TRUST_PROXY=1 only if the environment check printed it
-sudo sed -i -E 's#(127\.0\.0\.1|localhost):8080#127.0.0.1:15395#g' "$F"
-sudo apachectl configtest && sudo apachectl graceful                         # nginx: sudo nginx -t && sudo systemctl reload nginx
+# Move: list the site files whose /ws line points at 8080, keep copies, restart the relay
+# on 15395 (with any setting the environment check printed), change only ws:// addresses, test, reload.
+cd /etc/apache2/sites-available
+FILES='<the site files with a ws:// line on 8080>'
+sudo mkdir -p /root/apache-before-0.10.0 && sudo cp $FILES /root/apache-before-0.10.0/
+sudo -u keylay -H env PORT=15395 pm2 restart keylay --update-env
+sudo sed -i -E 's#ws://(127\.0\.0\.1|localhost):8080/#ws://127.0.0.1:15395/#g' $FILES
+sudo apache2ctl configtest && sudo systemctl reload apache2
 sudo -u keylay -H pm2 save
-# Undo: put the old file back, reload, and run the relay on 8080 again.
-sudo cp ~/proxy-before-0.10.0.conf "$F" && sudo apachectl configtest && sudo apachectl graceful
-sudo -u keylay -H env PORT=8080 TRUST_PROXY=1 pm2 restart keylay --update-env && sudo -u keylay -H pm2 save
+# Undo: put the copies back, reload, and run the relay on 8080 again.
+sudo sh -c 'cp /root/apache-before-0.10.0/*.conf /etc/apache2/sites-available/' && sudo apache2ctl configtest && sudo systemctl reload apache2
+sudo -u keylay -H env PORT=8080 pm2 restart keylay --update-env && sudo -u keylay -H pm2 save
 ```
 
-On a cPanel server, don't edit the generated `/etc/apache2/conf/httpd.conf`: cPanel rewrites it. The line belongs in an include under `/etc/apache2/conf.d/userdata/`.
+The `sed` changes only `ws://` addresses, so a site that sends its whole site (`http://`) to some port is never touched.
 
 Verify the live app is the release, from any machine:
 
